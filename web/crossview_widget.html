@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CrossView Warp Interactive Widget</title>
+<style>
+  :root {
+    --bg: #16171d;
+    --panel: #1c1e26;
+    --border: #2e3240;
+    --text: #e4e6ef;
+    --muted: #9298ac;
+    --accent: #78beff;
+    --green: #5fce80;
+    --yellow: #e6c85a;
+    --red: #e15f5f;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 12px;
+    overflow: hidden;
+    height: 100%;
+  }
+  .root {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100%;
+    padding: 8px;
+    gap: 8px;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    flex-shrink: 0;
+  }
+  .toolbar-left, .toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mode-tabs {
+    display: inline-flex;
+    background: #121318;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .mode-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .mode-btn.active {
+    background: #2b3142;
+    color: #fff;
+  }
+  .badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    background: #121318;
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+  .badge strong { color: var(--text); }
+  .stage {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 8px;
+    flex: 1;
+    min-height: 0;
+  }
+  .stage.only-orbit { grid-template-columns: 1fr; }
+  .stage.only-orbit .preview-pane { display: none; }
+  .stage.only-preview { grid-template-columns: 1fr; }
+  .stage.only-preview .orbit-pane { display: none; }
+  .pane {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(18, 19, 24, 0.55);
+    flex-shrink: 0;
+  }
+  .pane-head b { color: var(--text); font-weight: 600; }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .canvas-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--border);
+    background: #14151b;
+    flex-shrink: 0;
+  }
+  .ctrl-btn {
+    background: #232734;
+    border: 1px solid #353b4e;
+    color: var(--text);
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .ctrl-btn:hover { background: #2d3242; }
+  .ctrl-btn.active { background: #26483b; border-color: var(--green); color: #b8f5c8; }
+  .ctrl-btn.iso-on { background: #1e4242; border-color: #50d2c2; color: #9ff5ea; }
+  .ctrl-btn.armed { background: #4b2326; border-color: var(--red); color: #ffd1d1; }
+  .scrub-wrap {
+    position: relative;
+    flex: 1;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .scrub-track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    background: #262a36;
+    border-radius: 3px;
+    overflow: visible;
+  }
+  .scrub-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 3px;
+    width: 0%;
+  }
+  .scrub-kf {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--green);
+    border: 1.5px solid #fff;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+    z-index: 2;
+  }
+  .scrub-head {
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--accent);
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    pointer-events: none;
+  }
+  .legend {
+    display: flex;
+    gap: 10px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<div class="root">
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <div class="mode-tabs">
+        <button class="mode-btn active" data-view="split">Split View</button>
+        <button class="mode-btn" data-view="orbit">3D Orbit</button>
+        <button class="mode-btn" data-view="preview">Live Warp</button>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:rgb(80,200,120)"></i>Green (&plusmn;45&deg; az, +30/-20&deg; el)</span>
+        <span><i class="dot" style="background:rgb(230,200,90)"></i>Yellow (&plusmn;90&deg; az, +45/-35&deg; el)</span>
+      </div>
+    </div>
+    <div class="toolbar-right">
+      <div class="badge" id="poseBadge">az <strong>-30.0&deg;</strong> &nbsp;el <strong>+20.0&deg;</strong> &nbsp;dist <strong>1.00x</strong></div>
+      <div class="badge" id="cacheBadge">No clip cached — click Prepare Geometry</div>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="pane orbit-pane">
+      <div class="pane-head">
+        <b>3D Orbit Picker</b>
+        <span>Drag handle: orbit &middot; Drag bg: rotate view &middot; Wheel: dist &middot; Right-click: keyframe</span>
+      </div>
+      <div class="canvas-wrap"><canvas id="orbitCanvas"></canvas></div>
+    </div>
+
+    <div class="pane preview-pane">
+      <div class="pane-head">
+        <b>Live Warp Preview</b>
+        <span id="previewMeta">Drag picture to orbit &middot; Wheel to dolly</span>
+      </div>
+      <div class="canvas-wrap"><canvas id="previewCanvas"></canvas></div>
+      <div class="strip">
+        <button class="ctrl-btn" id="playBtn" title="Play / Pause">&#9654;</button>
+        <div class="scrub-wrap" id="scrubWrap" title="Scrub frames (right-click green dot to remove keyframe)">
+          <div class="scrub-track" id="scrubTrack">
+            <div class="scrub-fill" id="scrubFill"></div>
+            <div id="scrubKfs"></div>
+            <div class="scrub-head" id="scrubHead"></div>
+          </div>
+        </div>
+        <span class="badge" id="frameBadge">f 1/1</span>
+        <button class="ctrl-btn" id="keyBtn" title="Add/remove keyframe at playhead">KEY</button>
+        <button class="ctrl-btn" id="isoBtn" title="Highlight surfaces at pivot depth">iso</button>
+        <button class="ctrl-btn" id="resetBtn" title="Reset camera to defaults (click twice)">reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const DEFAULTS = {
+    azimuth: -30.0,
+    elevation: 20.0,
+    distance: 1.0,
+    hfov: 50.0,
+    vertical_shift: 0.0,
+    depth_ratio: 6.0,
+    smooth_depth: false,
+    invert_depth: false,
+    pivot_override: true,
+    pivot_x: 0.0,
+    pivot_y: 0.0,
+    pivot_z: 1.05,
+    keep_source_aim: true,
+    use_keyframes: false,
+    keyframes: "",
+    interp_motion: "linear",
+    scale_smooth: 0,
+    preview_size: 512,
+  };
+
+  let params = { ...DEFAULTS };
+  let cacheInfo = null;
+  let frameIndex = 1;
+  let iso = false;
+  let playing = false;
+  let armedReset = false;
+  let resetTimer = null;
+
+  const ZONE_GREEN = [45, 30, 20];
+  const ZONE_YELLOW = [90, 45, 35];
+  const C_GREEN = [80, 200, 120], C_YELLOW = [230, 200, 90], C_RED = [225, 95, 95];
+  const SNAP_DEG = 5;
+  const SNAPS = [[0, 0, "F"], [-45, 0, "L"], [45, 0, "R"], [-90, 0, ""], [90, 0, ""], [0, 30, "H"], [0, -15, "Lo"]];
+
+  const d2r = (x) => (x * Math.PI) / 180;
+  const r2d = (x) => (x * 180) / Math.PI;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const round1 = (v) => Math.round(Number(v) * 10) / 10;
+  const round2 = (v) => Math.round(Number(v) * 100) / 100;
+  const wrapDeg = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
+
+  function distScale(d) {
+    d = Number(d);
+    return d <= 1 ? 0.45 + 0.55 * d : 1.0 + 0.25 * (d - 1.0);
+  }
+  function inEllipse(az, el, [A, Eup, Edn]) {
+    const an = az / A;
+    const en = el >= 0 ? el / Eup : el / Edn;
+    return an * an + en * en <= 1;
+  }
+  function zoneColor(az, el) {
+    if (inEllipse(az, el, ZONE_GREEN)) return C_GREEN;
+    if (inEllipse(az, el, ZONE_YELLOW)) return C_YELLOW;
+    return C_RED;
+  }
+  function spherePt(azDeg, elDeg) {
+    const a = d2r(azDeg), e = d2r(elDeg);
+    return [Math.cos(e) * Math.sin(a), -Math.cos(e) * Math.cos(a), Math.sin(e)];
+  }
+  function unwrapSeq(degs) {
+    const out = [Number(degs[0])];
+    for (let i = 1; i < degs.length; i++) {
+      out.push(out[i - 1] + wrapDeg(Number(degs[i]) - out[i - 1]));
+    }
+    return out;
+  }
+  function catmull(p0, p1, p2, p3, u) {
+    return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+  }
+  function segValue(vals, seg, u, smooth) {
+    const p1 = vals[seg], p2 = vals[seg + 1];
+    if (!smooth || vals.length < 3) return p1 + (p2 - p1) * u;
+    const p0 = seg > 0 ? vals[seg - 1] : p1 + (p1 - p2);
+    const p3 = seg + 2 < vals.length ? vals[seg + 2] : p2 + (p2 - p1);
+    return catmull(p0, p1, p2, p3, u);
+  }
+  function parseKfs(raw) {
+    if (typeof raw !== "string" || !raw.trim()) return [];
+    let data;
+    try { data = JSON.parse(raw); } catch { return []; }
+    if (!Array.isArray(data)) return [];
+    const out = [];
+    for (const kf of data) {
+      if (!kf || typeof kf !== "object") continue;
+      const f = Number(kf.f), az = Number(kf.az), el = Number(kf.el), dist = Number(kf.dist);
+      if (![f, az, el, dist].every(Number.isFinite)) continue;
+      const item = { f: Math.round(f), az, el, dist };
+      for (const extra of ["vs", "px", "py", "pz"]) {
+        if (kf[extra] !== undefined && Number.isFinite(Number(kf[extra]))) item[extra] = Number(kf[extra]);
+      }
+      out.push(item);
+    }
+    out.sort((a, b) => a.f - b.f);
+    return out;
+  }
+
+  // --- View rotation ---
+  const view = {
+    yaw: 0.24,
+    tilt: 0.20,
+    rot(p) {
+      const [x, y, z] = p;
+      const cyw = Math.cos(this.yaw), syw = Math.sin(this.yaw);
+      const ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
+      const xr = x * cyw + y * syw;
+      const yr = -x * syw + y * cyw;
+      const yv = yr * ct - z * st;
+      const zv = yr * st + z * ct;
+      return [xr, yv, zv];
+    },
+    unproject(px, py, R) {
+      const xr = px / R, zv = -py / R;
+      const rr = xr * xr + zv * zv;
+      if (rr > 1) return null;
+      const yv = -Math.sqrt(1 - rr);
+      const ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
+      const yr = yv * ct + zv * st;
+      const z = -yv * st + zv * ct;
+      const cyw = Math.cos(this.yaw), syw = Math.sin(this.yaw);
+      const x = xr * cyw - yr * syw;
+      const y = xr * syw + yr * cyw;
+      const el = r2d(Math.asin(clamp(z, -1, 1)));
+      const az = r2d(Math.atan2(x, -y));
+      return [az, el];
+    },
+  };
+
+  // --- DOM refs ---
+  const stage = document.getElementById("stage");
+  const orbitCanvas = document.getElementById("orbitCanvas");
+  const octx = orbitCanvas.getContext("2d");
+  const previewCanvas = document.getElementById("previewCanvas");
+  const pctx = previewCanvas.getContext("2d");
+  const poseBadge = document.getElementById("poseBadge");
+  const cacheBadge = document.getElementById("cacheBadge");
+  const previewMeta = document.getElementById("previewMeta");
+  const frameBadge = document.getElementById("frameBadge");
+  const playBtn = document.getElementById("playBtn");
+  const keyBtn = document.getElementById("keyBtn");
+  const isoBtn = document.getElementById("isoBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const scrubWrap = document.getElementById("scrubWrap");
+  const scrubFill = document.getElementById("scrubFill");
+  const scrubHead = document.getElementById("scrubHead");
+  const scrubKfs = document.getElementById("scrubKfs");
+
+  document.querySelectorAll(".mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const v = btn.dataset.view;
+      stage.classList.remove("only-orbit", "only-preview");
+      if (v === "orbit") stage.classList.add("only-orbit");
+      if (v === "preview") stage.classList.add("only-preview");
+      resizeCanvases();
+    });
+  });
+
+  function totalFrames() {
+    return Math.max(1, Number(cacheInfo?.count || 124));
+  }
+
+  let syncTimer = null;
+  function notifyParams(immediate = false) {
+    updateBadges();
+    renderOrbit();
+    renderScrubBar();
+    window.parent?.postMessage({ type: "crossview_warp_params", params }, "*");
+    if (syncTimer) clearTimeout(syncTimer);
+    if (immediate) {
+      fetch("./params", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      }).catch(() => {});
+    } else {
+      syncTimer = setTimeout(() => {
+        fetch("./params", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+      }, 60);
+    }
+    requestPreview();
+  }
+
+  function updateBadges() {
+    const az = Number(params.azimuth || 0);
+    const el = Number(params.elevation || 0);
+    const dist = Number(params.distance || 1);
+    poseBadge.innerHTML = `az <strong>${az >= 0 ? "+" : ""}${az.toFixed(1)}&deg;</strong> &nbsp;el <strong>${el >= 0 ? "+" : ""}${el.toFixed(1)}&deg;</strong> &nbsp;dist <strong>${dist.toFixed(2)}x</strong>`;
+    if (cacheInfo) {
+      cacheBadge.innerHTML = `Cached <strong>${cacheInfo.count}f</strong> @ ${cacheInfo.w}&times;${cacheInfo.h} (${cacheInfo.source}, ${cacheInfo.mb} MB)`;
+    } else {
+      cacheBadge.textContent = "No clip cached — click Prepare Geometry";
+    }
+    const n = totalFrames();
+    frameBadge.textContent = `f ${frameIndex}/${n}`;
+    const kfs = parseKfs(params.keyframes);
+    const hasAtPlayhead = kfs.some((k) => k.f === frameIndex);
+    keyBtn.classList.toggle("active", hasAtPlayhead);
+  }
+
+  function renderScrubBar() {
+    const n = totalFrames();
+    const pct = n > 1 ? ((frameIndex - 1) / (n - 1)) * 100 : 0;
+    scrubFill.style.width = `${pct}%`;
+    scrubHead.style.left = `${pct}%`;
+    const kfs = parseKfs(params.keyframes);
+    scrubKfs.innerHTML = "";
+    for (const kf of kfs) {
+      if (kf.f < 1 || kf.f > n) continue;
+      const dot = document.createElement("div");
+      dot.className = "scrub-kf";
+      dot.style.left = `${n > 1 ? ((kf.f - 1) / (n - 1)) * 100 : 0}%`;
+      dot.title = `Frame ${kf.f}: az ${kf.az.toFixed(1)}, el ${kf.el.toFixed(1)}, dist ${kf.dist.toFixed(2)} (right-click to delete)`;
+      dot.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const next = kfs.filter((x) => x.f !== kf.f);
+        params.keyframes = next.length ? JSON.stringify(next) : "";
+        if (!next.length) params.use_keyframes = false;
+        notifyParams(true);
+      });
+      dot.addEventListener("pointerdown", (e) => {
+        if (e.button === 0) {
+          e.stopPropagation();
+          frameIndex = kf.f;
+          updateBadges();
+          renderScrubBar();
+          requestPreview();
+        }
+      });
+      scrubKfs.appendChild(dot);
+    }
+  }
+
+  // --- Orbit Canvas ---
+  let orbitGeom = { cx: 150, cy: 150, R: 90 };
+  let orbitHandle = [150, 150];
+  let kfPositions = [];
+  let orbitDrag = null;
+  let orbitLast = null;
+
+  function renderOrbit() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = orbitCanvas.width / dpr;
+    const H = orbitCanvas.height / dpr;
+    if (W <= 0 || H <= 0) return;
+
+    octx.save();
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.fillStyle = "#1b1b1f";
+    octx.fillRect(0, 0, W, H);
+
+    const cx = W / 2, cy = H / 2;
+    const R = Math.max(40, (Math.min(W, H) / 2 - 14) * 0.62);
+    orbitGeom = { cx, cy, R };
+
+    // Sphere disc
+    octx.fillStyle = "rgba(70,74,86,0.25)";
+    octx.beginPath();
+    octx.arc(cx, cy, R, 0, Math.PI * 2);
+    octx.fill();
+
+    // Coverage zones (front hemisphere)
+    const STEP = 15;
+    for (let a0 = -90; a0 < 90; a0 += STEP) {
+      for (let e0 = -45; e0 < 45; e0 += STEP) {
+        const col = zoneColor(a0 + STEP / 2, e0 + STEP / 2);
+        if (col === C_RED) continue;
+        const quad = [];
+        let dep = 0;
+        for (const [aa, ee] of [[a0, e0], [a0 + STEP, e0], [a0 + STEP, e0 + STEP], [a0, e0 + STEP]]) {
+          const [xr, yv, zv] = view.rot(spherePt(aa, ee));
+          quad.push([cx + R * xr, cy - R * zv]);
+          dep = yv;
+        }
+        if (dep >= 0) continue;
+        octx.beginPath();
+        octx.moveTo(quad[0][0], quad[0][1]);
+        for (let i = 1; i < 4; i++) octx.lineTo(quad[i][0], quad[i][1]);
+        octx.closePath();
+        octx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.15)`;
+        octx.fill();
+      }
+    }
+
+    const P = (a, e) => {
+      const [xr, yv, zv] = view.rot(spherePt(a, e));
+      return [cx + R * xr, cy - R * zv, yv];
+    };
+    octx.lineWidth = 1.5;
+    const drawRing = (pts) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, y1, f1] = pts[i], [x2, y2, f2] = pts[i + 1];
+        octx.strokeStyle = f1 < 0 && f2 < 0 ? "rgba(200,204,216,0.5)" : "rgba(120,124,138,0.16)";
+        octx.beginPath();
+        octx.moveTo(x1, y1);
+        octx.lineTo(x2, y2);
+        octx.stroke();
+      }
+    };
+    const eq = []; for (let a = -180; a <= 180; a += 8) eq.push(P(a, 0)); drawRing(eq);
+    const mer = []; for (let e = -90; e <= 90; e += 8) mer.push(P(0, e)); drawRing(mer);
+    octx.strokeStyle = "rgba(190,190,205,0.55)";
+    octx.beginPath();
+    octx.arc(cx, cy, R, 0, Math.PI * 2);
+    octx.stroke();
+
+    // Subject pin
+    octx.strokeStyle = "#d8d8e0";
+    octx.lineWidth = 3.5;
+    octx.beginPath();
+    octx.moveTo(cx, cy + 12);
+    octx.lineTo(cx, cy - 2);
+    octx.stroke();
+    octx.fillStyle = "#d8d8e0";
+    octx.beginPath();
+    octx.arc(cx, cy - 8, 5, 0, Math.PI * 2);
+    octx.fill();
+
+    // Snap dots
+    octx.font = "bold 9px ui-monospace, monospace";
+    octx.textAlign = "center";
+    octx.textBaseline = "middle";
+    for (const [a, e, lab] of SNAPS) {
+      const [sx, sy, f] = P(a, e);
+      const rr = lab ? 9 : 6;
+      const al = f < 0 ? 1 : 0.35;
+      octx.fillStyle = a === 0 && e === 0 ? `rgba(255,255,255,${al})` : `rgba(58,65,80,${al})`;
+      octx.strokeStyle = `rgba(154,162,181,${al})`;
+      octx.lineWidth = 1.5;
+      octx.beginPath();
+      octx.arc(sx, sy, rr, 0, Math.PI * 2);
+      octx.fill();
+      octx.stroke();
+      if (lab) {
+        octx.fillStyle = a === 0 && e === 0 ? `rgba(20,22,27,${al})` : `rgba(217,220,227,${al})`;
+        octx.fillText(lab, sx, sy + 0.5);
+      }
+    }
+
+    const kfs = parseKfs(params.keyframes);
+    const useKfs = Boolean(params.use_keyframes) && kfs.length > 0;
+    const smooth = String(params.interp_motion) === "smooth";
+    kfPositions = [];
+
+    if (kfs.length > 0) {
+      const alpha = useKfs ? 1.0 : 0.25;
+      if (kfs.length >= 2) {
+        const azUn = unwrapSeq(kfs.map((k) => k.az));
+        const els = kfs.map((k) => k.el);
+        octx.strokeStyle = `rgba(95,206,128,${alpha})`;
+        octx.lineWidth = 2.5;
+        octx.beginPath();
+        const SUB = 24;
+        let started = false;
+        for (let seg = 0; seg < kfs.length - 1; seg++) {
+          for (let s = 0; s <= SUB; s++) {
+            const u = s / SUB;
+            const a = wrapDeg(segValue(azUn, seg, u, smooth));
+            const e = segValue(els, seg, u, smooth);
+            const [x1, y1] = P(a, e);
+            if (!started) { octx.moveTo(x1, y1); started = true; }
+            else octx.lineTo(x1, y1);
+          }
+        }
+        octx.stroke();
+      }
+      for (const kf of kfs) {
+        const [kx, ky, kfFront] = P(kf.az, kf.el);
+        const df = distScale(kf.dist);
+        const kpx = cx + (kx - cx) * df;
+        const kpy = cy + (ky - cy) * df;
+        const kAl = (kfFront < 0 ? 1 : 0.45) * alpha;
+        octx.setLineDash([4, 4]);
+        octx.strokeStyle = `rgba(95,206,128,${kAl * 0.7})`;
+        octx.lineWidth = 1;
+        octx.beginPath();
+        octx.moveTo(kpx, kpy);
+        octx.lineTo(kx, ky);
+        octx.stroke();
+        octx.setLineDash([]);
+        octx.fillStyle = `rgba(95,206,128,${kAl})`;
+        octx.strokeStyle = `rgba(255,255,255,${kAl})`;
+        octx.lineWidth = 2;
+        octx.beginPath();
+        octx.arc(kpx, kpy, 10, 0, Math.PI * 2);
+        octx.fill();
+        octx.stroke();
+        octx.fillStyle = `rgba(14,20,16,${kAl})`;
+        octx.font = "bold 9px ui-monospace, monospace";
+        octx.fillText(String(kf.f), kpx, kpy + 0.5);
+        kfPositions.push({ kf, x: kpx, y: kpy });
+      }
+    }
+
+    if (!useKfs) {
+      const az = Number(params.azimuth || 0);
+      const el = Number(params.elevation || 0);
+      const dist = Number(params.distance || 1);
+
+      octx.strokeStyle = "rgb(120,190,255)";
+      octx.lineWidth = 2.5;
+      octx.beginPath();
+      for (let i = 0; i <= 14; i++) {
+        const [x1, y1] = P((az * i) / 14, (el * i) / 14);
+        if (i === 0) octx.moveTo(x1, y1);
+        else octx.lineTo(x1, y1);
+      }
+      octx.stroke();
+
+      const [sx, sy, front] = P(az, el);
+      const vx = sx - cx, vy = sy - cy;
+      const L = Math.hypot(vx, vy) || 1;
+      octx.setLineDash([4, 4]);
+      octx.strokeStyle = "rgba(120,190,255,0.35)";
+      octx.lineWidth = 1;
+      octx.beginPath();
+      octx.moveTo(cx, cy);
+      octx.lineTo(cx + (vx / L) * 1.32 * L, cy + (vy / L) * 1.32 * L);
+      octx.stroke();
+      octx.setLineDash([]);
+
+      octx.strokeStyle = "rgba(255,255,255,0.6)";
+      octx.beginPath();
+      octx.arc(sx, sy, 3, 0, Math.PI * 2);
+      octx.stroke();
+
+      const df = distScale(dist);
+      const px = cx + vx * df, py = cy + vy * df;
+      orbitHandle = [px, py];
+      const al = front < 0 ? 1 : 0.45;
+      octx.strokeStyle = `rgba(120,190,255,${al})`;
+      octx.lineWidth = 1;
+      for (const [dx, dy] of [[-8, -6], [8, -6], [-8, 6], [8, 6]]) {
+        octx.beginPath();
+        octx.moveTo(px, py);
+        octx.lineTo(cx + dx, cy + dy - 6);
+        octx.stroke();
+      }
+      octx.fillStyle = `rgba(120,190,255,${al})`;
+      octx.strokeStyle = `rgba(255,255,255,${al})`;
+      octx.lineWidth = 2;
+      octx.beginPath();
+      octx.roundRect(px - 13, py - 9, 26, 18, 4);
+      octx.fill();
+      octx.stroke();
+      octx.fillStyle = `rgba(32,36,44,${al})`;
+      octx.beginPath();
+      octx.arc(px + 5, py, 3.5, 0, Math.PI * 2);
+      octx.fill();
+    } else {
+      orbitHandle = [-9999, -9999];
+    }
+
+    octx.restore();
+  }
+
+  function orbitPos(e) {
+    const r = orbitCanvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  orbitCanvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    orbitCanvas.setPointerCapture?.(e.pointerId);
+    const [x, y] = orbitPos(e);
+    orbitLast = [x, y];
+    // Hit test keyframe markers first
+    for (const kp of kfPositions) {
+      if (Math.hypot(x - kp.x, y - kp.y) <= 13) {
+        orbitDrag = { mode: "kf", f: kp.kf.f };
+        return;
+      }
+    }
+    // Hit test static camera handle
+    if (Math.hypot(x - orbitHandle[0], y - orbitHandle[1]) <= 18) {
+      orbitDrag = { mode: "cam" };
+      return;
+    }
+    // Hit test snap dots
+    const { cx, cy, R } = orbitGeom;
+    for (const [a, el] of SNAPS) {
+      const [xr, yv, zv] = view.rot(spherePt(a, el));
+      if (yv < 0 && Math.hypot(x - (cx + R * xr), y - (cy - R * zv)) <= 12) {
+        params.azimuth = a;
+        params.elevation = el;
+        if (params.use_keyframes) params.use_keyframes = false;
+        notifyParams(true);
+        return;
+      }
+    }
+    orbitDrag = { mode: "view" };
+  });
+
+  orbitCanvas.addEventListener("pointermove", (e) => {
+    if (!orbitDrag) return;
+    const [x, y] = orbitPos(e);
+    const { cx, cy, R } = orbitGeom;
+    if (orbitDrag.mode === "view") {
+      const dx = x - orbitLast[0], dy = y - orbitLast[1];
+      orbitLast = [x, y];
+      view.yaw = clamp(view.yaw - dx * 0.01, -Math.PI, Math.PI);
+      view.tilt = clamp(view.tilt + dy * 0.01, -1.3, 1.3);
+      renderOrbit();
+      return;
+    }
+    const unproj = view.unproject(x - cx, y - cy, R);
+    if (!unproj) return;
+    let [az, el] = unproj;
+    az = Math.round(az / SNAP_DEG) * SNAP_DEG;
+    el = clamp(Math.round(el / SNAP_DEG) * SNAP_DEG, -85, 85);
+    if (orbitDrag.mode === "cam") {
+      params.azimuth = az;
+      params.elevation = el;
+      notifyParams(false);
+    } else if (orbitDrag.mode === "kf") {
+      const kfs = parseKfs(params.keyframes);
+      const target = kfs.find((k) => k.f === orbitDrag.f);
+      if (target) {
+        target.az = az;
+        target.el = el;
+        params.keyframes = JSON.stringify(kfs);
+        notifyParams(false);
+      }
+    }
+  });
+
+  orbitCanvas.addEventListener("pointerup", () => {
+    if (orbitDrag) {
+      orbitDrag = null;
+      notifyParams(true);
+    }
+  });
+
+  orbitCanvas.addEventListener("dblclick", () => {
+    view.yaw = 0.24;
+    view.tilt = 0.20;
+    renderOrbit();
+  });
+
+  orbitCanvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const [x, y] = orbitPos(e);
+    const delta = e.deltaY > 0 ? 0.05 : -0.05;
+    for (const kp of kfPositions) {
+      if (Math.hypot(x - kp.x, y - kp.y) <= 15) {
+        const kfs = parseKfs(params.keyframes);
+        const target = kfs.find((k) => k.f === kp.kf.f);
+        if (target) {
+          target.dist = round2(clamp(target.dist + delta, 0.1, 3.0));
+          params.keyframes = JSON.stringify(kfs);
+          notifyParams(false);
+          return;
+        }
+      }
+    }
+    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
+    notifyParams(false);
+  }, { passive: false });
+
+  orbitCanvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const [x, y] = orbitPos(e);
+    const kfs = parseKfs(params.keyframes);
+    for (const kp of kfPositions) {
+      if (Math.hypot(x - kp.x, y - kp.y) <= 14) {
+        const next = kfs.filter((k) => k.f !== kp.kf.f);
+        params.keyframes = next.length ? JSON.stringify(next) : "";
+        if (!next.length) params.use_keyframes = false;
+        notifyParams(true);
+        return;
+      }
+    }
+    const { cx, cy, R } = orbitGeom;
+    const unproj = view.unproject(x - cx, y - cy, R);
+    if (!unproj) return;
+    const az = round1(unproj[0]);
+    const el = round1(clamp(unproj[1], -85, 85));
+    const n = totalFrames();
+    if (!kfs.length) {
+      kfs.push({ f: 1, az: round1(params.azimuth), el: round1(params.elevation), dist: round2(params.distance) });
+      kfs.push({ f: Math.max(2, n), az, el, dist: round2(params.distance) });
+    } else {
+      const f = kfs.some((k) => k.f === frameIndex) ? Math.min(n, kfs[kfs.length - 1].f + 24) : frameIndex;
+      if (!kfs.some((k) => k.f === f)) {
+        kfs.push({ f, az, el, dist: round2(params.distance) });
+      }
+    }
+    kfs.sort((a, b) => a.f - b.f);
+    params.keyframes = JSON.stringify(kfs);
+    params.use_keyframes = true;
+    notifyParams(true);
+  });
+
+  // --- Preview Canvas & Request Loop ---
+  let previewImg = null;
+  let previewPivot = null;
+  let previewRect = null;
+  let inflight = false;
+  let pendingPreview = false;
+
+  function drawPreview() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = previewCanvas.width / dpr;
+    const H = previewCanvas.height / dpr;
+    if (W <= 0 || H <= 0) return;
+
+    pctx.save();
+    pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pctx.fillStyle = "#121318";
+    pctx.fillRect(0, 0, W, H);
+
+    if (previewImg && previewImg.complete && previewImg.naturalWidth > 0) {
+      const iw = previewImg.naturalWidth, ih = previewImg.naturalHeight;
+      const scale = Math.min(W / iw, H / ih);
+      const dw = iw * scale, dh = ih * scale;
+      const dx = (W - dw) / 2, dy = (H - dh) / 2;
+      previewRect = { dx, dy, dw, dh, iw, ih };
+      pctx.drawImage(previewImg, dx, dy, dw, dh);
+
+      if (previewPivot && previewPivot.u !== undefined && previewPivot.v !== undefined) {
+        const px = dx + (previewPivot.u / iw) * dw;
+        const py = dy + (previewPivot.v / ih) * dh;
+        pctx.strokeStyle = "rgba(120, 220, 205, 0.9)";
+        pctx.lineWidth = 1.5;
+        pctx.beginPath();
+        pctx.moveTo(px - 10, py); pctx.lineTo(px + 10, py);
+        pctx.moveTo(px, py - 10); pctx.lineTo(px, py + 10);
+        pctx.stroke();
+        pctx.beginPath();
+        pctx.arc(px, py, 5, 0, Math.PI * 2);
+        pctx.stroke();
+      }
+    } else {
+      previewRect = null;
+      pctx.fillStyle = "#8e95aa";
+      pctx.font = "13px ui-sans-serif, system-ui, sans-serif";
+      pctx.textAlign = "center";
+      pctx.textBaseline = "middle";
+      pctx.fillText("Upload a video and click 'Prepare Geometry & Load Preview'", W / 2, H / 2);
+    }
+    pctx.restore();
+  }
+
+  async function requestPreview() {
+    if (!cacheInfo) {
+      drawPreview();
+      return;
+    }
+    if (inflight) {
+      pendingPreview = true;
+      return;
+    }
+    inflight = true;
+    const t0 = performance.now();
+    try {
+      const resp = await fetch("./render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frame: frameIndex, params, iso }),
+      });
+      if (resp.status === 409) {
+        cacheInfo = null;
+        updateBadges();
+        drawPreview();
+        return;
+      }
+      if (!resp.ok) {
+        const detail = (await resp.text()).slice(0, 240);
+        previewMeta.textContent = `Preview error (${resp.status}): ${detail || resp.statusText}`;
+        return;
+      }
+      const infoHeader = resp.headers.get("X-Preview-Info");
+      if (infoHeader) {
+        try {
+          const parsed = JSON.parse(infoHeader);
+          previewPivot = parsed.pivot || null;
+          const ms = Math.round(performance.now() - t0);
+          previewMeta.textContent = `Drag picture to orbit · Wheel to dolly · ${ms} ms · hfov ${parsed.hfov_deg || params.hfov}°`;
+        } catch {}
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        if (previewImg && previewImg.src?.startsWith("blob:")) {
+          URL.revokeObjectURL(previewImg.src);
+        }
+        previewImg = img;
+        drawPreview();
+        if (playing) {
+          frameIndex = frameIndex >= totalFrames() ? 1 : frameIndex + 1;
+          updateBadges();
+          renderScrubBar();
+          setTimeout(requestPreview, 16);
+        }
+      };
+      img.src = url;
+    } catch (error) {
+      previewMeta.textContent = `Preview request failed: ${error?.message || error}`;
+    } finally {
+      inflight = false;
+      if (pendingPreview) {
+        pendingPreview = false;
+        requestPreview();
+      }
+    }
+  }
+
+  let previewDrag = null;
+  previewCanvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !cacheInfo) return;
+    previewCanvas.setPointerCapture?.(e.pointerId);
+    previewDrag = {
+      x: e.clientX,
+      y: e.clientY,
+      az: Number(params.azimuth || 0),
+      el: Number(params.elevation || 0),
+    };
+  });
+  previewCanvas.addEventListener("pointermove", (e) => {
+    if (!previewDrag) return;
+    const dx = e.clientX - previewDrag.x;
+    const dy = e.clientY - previewDrag.y;
+    const az = wrapDeg(round1(previewDrag.az + dx * 0.35));
+    const el = round1(clamp(previewDrag.el - dy * 0.35, -85, 85));
+    params.azimuth = az;
+    params.elevation = el;
+    notifyParams(false);
+  });
+  previewCanvas.addEventListener("pointerup", () => {
+    if (previewDrag) {
+      previewDrag = null;
+      notifyParams(true);
+    }
+  });
+  previewCanvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 0.05 : -0.05;
+    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
+    notifyParams(false);
+  }, { passive: false });
+  previewCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // --- Strip controls ---
+  playBtn.addEventListener("click", () => {
+    if (!cacheInfo) return;
+    playing = !playing;
+    playBtn.innerHTML = playing ? "&#10074;&#10074;" : "&#9654;";
+    if (playing) requestPreview();
+  });
+
+  let scrubbing = false;
+  function scrubAt(clientX) {
+    const rect = scrubWrap.getBoundingClientRect();
+    const t = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    const n = totalFrames();
+    frameIndex = 1 + Math.round(t * (n - 1));
+    updateBadges();
+    renderScrubBar();
+    requestPreview();
+  }
+  scrubWrap.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    scrubbing = true;
+    scrubWrap.setPointerCapture?.(e.pointerId);
+    scrubAt(e.clientX);
+  });
+  scrubWrap.addEventListener("pointermove", (e) => {
+    if (scrubbing) scrubAt(e.clientX);
+  });
+  scrubWrap.addEventListener("pointerup", () => { scrubbing = false; });
+
+  keyBtn.addEventListener("click", () => {
+    const kfs = parseKfs(params.keyframes);
+    const idx = kfs.findIndex((k) => k.f === frameIndex);
+    if (idx >= 0) {
+      kfs.splice(idx, 1);
+    } else {
+      kfs.push({
+        f: frameIndex,
+        az: round1(params.azimuth),
+        el: round1(params.elevation),
+        dist: round2(params.distance),
+      });
+      kfs.sort((a, b) => a.f - b.f);
+    }
+    params.keyframes = kfs.length ? JSON.stringify(kfs) : "";
+    params.use_keyframes = kfs.length > 0;
+    notifyParams(true);
+  });
+
+  isoBtn.addEventListener("click", () => {
+    iso = !iso;
+    isoBtn.classList.toggle("iso-on", iso);
+    requestPreview();
+  });
+
+  resetBtn.addEventListener("click", () => {
+    if (!armedReset) {
+      armedReset = true;
+      resetBtn.classList.add("armed");
+      resetBtn.textContent = "confirm?";
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        armedReset = false;
+        resetBtn.classList.remove("armed");
+        resetBtn.textContent = "reset";
+      }, 2200);
+      return;
+    }
+    armedReset = false;
+    clearTimeout(resetTimer);
+    resetBtn.classList.remove("armed");
+    resetBtn.textContent = "reset";
+    params = { ...DEFAULTS };
+    notifyParams(true);
+  });
+
+  function resizeCanvases() {
+    const dpr = window.devicePixelRatio || 1;
+    for (const c of [orbitCanvas, previewCanvas]) {
+      const p = c.parentElement;
+      if (!p) continue;
+      const w = p.clientWidth, h = p.clientHeight;
+      if (w > 0 && h > 0) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+      }
+    }
+    renderOrbit();
+    drawPreview();
+  }
+  window.addEventListener("resize", resizeCanvases);
+  new ResizeObserver(resizeCanvases).observe(stage);
+
+  window.addEventListener("message", (event) => {
+    const d = event?.data;
+    if (!d) return;
+    if (d.type === "crossview_warp_sync_from_gradio" && d.params) {
+      params = { ...params, ...d.params };
+      updateBadges();
+      renderOrbit();
+      renderScrubBar();
+      requestPreview();
+    } else if (d.type === "crossview_warp_cache_ready") {
+      applyCacheInfo(d.info);
+    }
+  });
+
+  function applyCacheInfo(info) {
+    if (!info || !Number(info.count)) return;
+    cacheInfo = info;
+    frameIndex = Math.min(frameIndex, totalFrames());
+    updateBadges();
+    renderScrubBar();
+    requestPreview();
+  }
+
+  async function refreshCacheInfo() {
+    try {
+      const resp = await fetch("./state", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+      const data = await resp.json();
+      if (data.cache_info) applyCacheInfo(data.cache_info);
+    } catch (error) {
+      previewMeta.textContent = `Preview status unavailable: ${error?.message || error}`;
+    }
+  }
+
+  async function init() {
+    try {
+      const resp = await fetch("./state", { cache: "no-store" });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.params) params = { ...DEFAULTS, ...data.params };
+        applyCacheInfo(data.cache_info);
+      }
+    } catch (error) {
+      previewMeta.textContent = `Preview status unavailable: ${error?.message || error}`;
+    }
+    resizeCanvases();
+    updateBadges();
+    renderOrbit();
+    renderScrubBar();
+    if (cacheInfo) requestPreview();
+    // The iframe can finish loading after the geometry-preparation event was
+    // sent. Poll until the server-side cache appears so that event loss is safe.
+    if (!cacheInfo) {
+      const cachePoll = setInterval(async () => {
+        await refreshCacheInfo();
+        if (cacheInfo) clearInterval(cachePoll);
+      }, 1000);
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>

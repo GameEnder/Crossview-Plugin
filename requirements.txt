@@ -1,0 +1,6 @@
+# All core dependencies (torch, numpy, Pillow, opencv-python, scipy, fastapi, gradio, tqdm)
+# are already provided by WanGP.
+#
+# Optional ~10x faster warp splatting:
+#   pip install numba
+# (Intentionally omitted here so pip does not pin/downgrade NumPy in your WanGP environment.)

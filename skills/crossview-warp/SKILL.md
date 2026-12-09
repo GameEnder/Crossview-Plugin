@@ -1,0 +1,60 @@
+---
+name: crossview-warp
+description: Reshoot or re-angle existing videos and Showrunner shots using CrossViewWarp depth reprojection and MiniMax-H3 Ref2VA CrossView-Warp LoRA.
+---
+
+# CrossView Warp for Showrunner & Deepy Agents
+
+Use the `crossview_warp` plugin toolbox (`wangp_plugins`) to re-render an existing video clip or Showrunner shot from a new camera angle or keyframed camera move.
+
+## When to Use
+
+- The user wants a **new camera angle** on an existing take, shot, or video (e.g., 30 degrees left/right, higher/lower angle, orbit move around a subject).
+- Showrunner needs a **reverse-angle / alternate-angle coverage shot** that keeps the exact scene, motion, and identity of an existing shot while shifting the camera viewpoint.
+
+## Workflow
+
+1. **Discover options (optional):**
+   ```json
+   {"plugin": "crossview_warp", "action": "list_options", "arguments": {}}
+   ```
+2. **Run `reshoot` on the source clip or shot take:**
+   ```json
+   {
+     "plugin": "crossview_warp",
+     "action": "reshoot",
+     "arguments": {
+       "source": "<video path, @alias, or Gallery media id>",
+       "azimuth": -30,
+       "elevation": 15,
+       "prompt": "crossview.",
+       "lora_strength": 0.8
+     }
+   }
+   ```
+3. **Attach the reshot video to a Showrunner shot (if working in Showrunner):**
+   Pass the returned `output_file` (or `media_id`) to `showrunner`:
+   ```json
+   {
+     "plugin": "showrunner",
+     "action": "record_take",
+     "arguments": {
+       "production": "<production_id>",
+       "shot": "<shot_id>",
+       "media": "<output_file from reshoot>",
+       "note": "CrossView reshoot (az -30, el +15)"
+     }
+   }
+   ```
+   Then inspect the take as usual before judging it with `verdict`.
+
+## Camera & Prompt Guidelines
+
+- **Safe angle zones:**
+  - **Green (best quality):** `azimuth` in `[-45, 45]`, `elevation` in `[-20, 30]`.
+  - **Yellow (training boundary):** `azimuth` in `[-90, 90]`, `elevation` in `[-35, 45]`.
+  - **Avoid near-zero offsets** (total move `< 5°`), where the warp is nearly identical to the source and the LoRA behaves poorly.
+- **Distance:** Keep `distance = 1.0` when possible; the v1 LoRA follows azimuth/elevation reliably but does not follow large dolly distance changes reliably.
+- **Prompting:** Keep `crossview` in `prompt` (e.g. `"crossview."`). You may describe what should appear in newly exposed disoccluded regions.
+- **Keyframed moves:** Pass `keyframes` as a list of `{"f": frame_1based, "az": deg, "el": deg, "dist": 1.0}` and set `interp_motion` (`"linear"`, `"ease_in_out"`, or `"smooth"` for Catmull-Rom).
+- **Geometry backend:** Leave `depth_backend = "moge2"` (default) unless MoGe-2 is unavailable; MoGe-2 matches the LoRA's training warps and estimates `hfov` when `hfov = 0`.

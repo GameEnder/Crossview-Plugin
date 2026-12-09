@@ -1,0 +1,23 @@
+# Python bytecode and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+
+# Generated media, model weights, and caches
+outputs/
+cache/
+*.safetensors
+*.ckpt
+*.pth
+*.pt
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.vscode/

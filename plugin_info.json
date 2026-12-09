@@ -1,0 +1,19 @@
+{
+  "name": "CrossView Warp",
+  "version": "1.0.0",
+  "description": "Depth-warped camera viewpoint re-rendering for MiniMax-H3 Ref2VA CrossView-Warp LoRA, with MoGe-2 / Depth Anything geometry, 3D Orbit Sphere, Live Warp Preview, and Keyframed Camera Moves.",
+  "author": "Crossview-Plugin",
+  "date": "2026-12-08",
+  "wan2gp_version": "12.0",
+  "url": "",
+  "type": "app",
+  "app_url": "/crossview-warp",
+  "app_tab": "crossview_warp",
+  "fullscreen": true,
+  "important": false,
+  "info_card": {
+    "tagline": "Reshoot any video from a new camera angle with MiniMax-H3 Ref2VA",
+    "description": "Implements ComfyUI-CrossViewWarp natively inside WanGP for Cseti/MiniMax-H3_Ref2VA-LoRA-CrossView-Warp_v1: estimates MoGe-2 metric geometry (or Depth Anything), lets you aim a new static or keyframed camera orbit in real time, and generates with MiniMax-H3 Ref2VA using the warp as an aligned guide and the source clip as <Video 1> reference.",
+    "details": "Requires a MiniMax-H3 Ref2VA checkpoint (e.g. MiniMax H3 Ref2VA Pruned 20B or 33B). Uses WanGP's built-in MoGe-2 or Depth Anything models."
+  }
+}
