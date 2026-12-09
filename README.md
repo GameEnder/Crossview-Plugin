@@ -29,13 +29,6 @@ The plugin uses WanGP's installed geometry models and dependencies. MoGe-2 weigh
 2. Choose **Install from URL** and enter this repository's GitHub URL.
 3. Install and enable **CrossView Warp**, then restart WanGP.
 
-### Install from a local folder
-
-Copy or symlink the plugin folder into WanGP's `plugins/` directory, then enable it under **Available Locally** and restart WanGP:
-
-```bash
-ln -s /path/to/Crossview-Plugin /path/to/WanGP/plugins/wan2gp-crossview-warp
-```
 
 ## Quick start
 
