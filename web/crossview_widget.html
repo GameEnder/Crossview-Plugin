@@ -152,6 +152,43 @@
     cursor: pointer;
   }
   .orbit-zoom-btn:hover { background: #353b4e; }
+  .orbit-nav-controls {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid #353b4e;
+    border-radius: 7px;
+    background: rgba(18, 19, 24, 0.88);
+  }
+  .orbit-nav-label {
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 1;
+  }
+  .orbit-nav-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 28px);
+    grid-template-rows: repeat(2, 28px);
+    gap: 3px;
+  }
+  .orbit-nav-btn {
+    border: 1px solid #454b5d;
+    border-radius: 5px;
+    background: #232734;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .orbit-nav-btn:hover { background: #353b4e; }
   .strip {
     display: flex;
     align-items: center;
@@ -262,13 +299,24 @@
     <div class="pane orbit-pane">
       <div class="pane-head">
         <b>3D Orbit Picker</b>
-        <span>Drag handle: orbit &middot; Drag bg: rotate view &middot; Wheel / + −: zoom &middot; Right-click: keyframe</span>
+        <span>Drag handle: orbit &middot; Drag bg: rotate view &middot; Wheel / + −: zoom at playhead &middot; Right-click: keyframe</span>
       </div>
       <div class="canvas-wrap">
         <canvas id="orbitCanvas"></canvas>
-        <div class="orbit-zoom-controls" role="group" aria-label="Camera zoom">
+        <div class="orbit-zoom-controls" role="group" aria-label="Camera zoom" title="With keyframes enabled, zoom changes or creates a distance keyframe at the current frame.">
           <button class="orbit-zoom-btn" id="zoomInBtn" type="button" title="Move camera closer" aria-label="Zoom in">+</button>
           <button class="orbit-zoom-btn" id="zoomOutBtn" type="button" title="Move camera farther away" aria-label="Zoom out">−</button>
+        </div>
+        <div class="orbit-nav-controls" role="group" aria-label="Camera direction controls" title="Nudge the camera by 5 degrees. With keyframes enabled, edits apply at the current frame.">
+          <span class="orbit-nav-label">MOVE 5°</span>
+          <div class="orbit-nav-grid">
+            <span></span>
+            <button class="orbit-nav-btn" id="moveUpBtn" type="button" title="Move camera up 5°" aria-label="Move camera up">▲</button>
+            <span></span>
+            <button class="orbit-nav-btn" id="moveLeftBtn" type="button" title="Move camera left 5°" aria-label="Move camera left">◀</button>
+            <button class="orbit-nav-btn" id="moveDownBtn" type="button" title="Move camera down 5°" aria-label="Move camera down">▼</button>
+            <button class="orbit-nav-btn" id="moveRightBtn" type="button" title="Move camera right 5°" aria-label="Move camera right">▶</button>
+          </div>
         </div>
       </div>
     </div>
@@ -396,6 +444,56 @@
     return out;
   }
 
+  function keyframePoseAt(frame, kfs) {
+    const defaults = {
+      vs: Number(params.vertical_shift || 0),
+      px: Number(params.pivot_x || 0),
+      py: Number(params.pivot_y || 0),
+      pz: Number(params.pivot_z || 1.05),
+    };
+    const value = (kf, key) => Number(kf[key] ?? defaults[key]);
+    const endpoint = (kf) => ({
+      f: frame,
+      az: kf.az,
+      el: kf.el,
+      dist: kf.dist,
+      vs: value(kf, "vs"),
+      px: value(kf, "px"),
+      py: value(kf, "py"),
+      pz: value(kf, "pz"),
+    });
+    if (frame <= kfs[0].f) return endpoint(kfs[0]);
+    if (frame >= kfs[kfs.length - 1].f) return endpoint(kfs[kfs.length - 1]);
+
+    let seg = 0;
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (kfs[i].f <= frame && frame <= kfs[i + 1].f) {
+        seg = i;
+        break;
+      }
+    }
+    let u = (frame - kfs[seg].f) / (kfs[seg + 1].f - kfs[seg].f);
+    const easing = String(params.interp_motion || "linear");
+    if (easing === "ease_in_out") u = 0.5 - 0.5 * Math.cos(Math.PI * u);
+    else if (easing === "ease_in") u *= u;
+    else if (easing === "ease_out") u = 1 - (1 - u) * (1 - u);
+
+    const smooth = easing === "smooth";
+    const interpolate = (key, clampValue = (v) => v) => clampValue(
+      segValue(kfs.map((kf) => value(kf, key)), seg, u, smooth)
+    );
+    return {
+      f: frame,
+      az: wrapDeg(segValue(unwrapSeq(kfs.map((kf) => kf.az)), seg, u, smooth)),
+      el: interpolate("el", (v) => clamp(v, -90, 90)),
+      dist: interpolate("dist", (v) => clamp(v, 0.1, 3.0)),
+      vs: interpolate("vs", (v) => clamp(v, -1.0, 1.0)),
+      px: interpolate("px"),
+      py: interpolate("py"),
+      pz: interpolate("pz", (v) => Math.max(v, 0.01)),
+    };
+  }
+
   // --- View rotation ---
   const view = {
     yaw: 0.24,
@@ -447,6 +545,10 @@
   const scrubKfs = document.getElementById("scrubKfs");
   const zoomInBtn = document.getElementById("zoomInBtn");
   const zoomOutBtn = document.getElementById("zoomOutBtn");
+  const moveUpBtn = document.getElementById("moveUpBtn");
+  const moveDownBtn = document.getElementById("moveDownBtn");
+  const moveLeftBtn = document.getElementById("moveLeftBtn");
+  const moveRightBtn = document.getElementById("moveRightBtn");
 
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -492,10 +594,39 @@
   function adjustCameraDistance(delta) {
     const kfs = params.use_keyframes ? parseKfs(params.keyframes) : [];
     if (kfs.length) {
-      for (const kf of kfs) kf.dist = round2(clamp(kf.dist + delta, 0.1, 3.0));
+      let target = kfs.find((kf) => kf.f === frameIndex);
+      if (!target) {
+        target = keyframePoseAt(frameIndex, kfs);
+        kfs.push(target);
+        kfs.sort((a, b) => a.f - b.f);
+      }
+      target.dist = round2(clamp(target.dist + delta, 0.1, 3.0));
+      params.distance = target.dist;
       params.keyframes = JSON.stringify(kfs);
+    } else {
+      params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
     }
-    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
+    notifyParams(false);
+  }
+
+  function adjustCameraPose(deltaAz, deltaEl) {
+    const kfs = params.use_keyframes ? parseKfs(params.keyframes) : [];
+    if (kfs.length) {
+      let target = kfs.find((kf) => kf.f === frameIndex);
+      if (!target) {
+        target = keyframePoseAt(frameIndex, kfs);
+        kfs.push(target);
+        kfs.sort((a, b) => a.f - b.f);
+      }
+      target.az = round1(wrapDeg(target.az + deltaAz));
+      target.el = round1(clamp(target.el + deltaEl, -85, 85));
+      params.azimuth = target.az;
+      params.elevation = target.el;
+      params.keyframes = JSON.stringify(kfs);
+    } else {
+      params.azimuth = round1(wrapDeg(Number(params.azimuth || 0) + deltaAz));
+      params.elevation = round1(clamp(Number(params.elevation || 0) + deltaEl, -85, 85));
+    }
     notifyParams(false);
   }
 
@@ -877,6 +1008,10 @@
 
   zoomInBtn.addEventListener("click", () => adjustCameraDistance(-0.1));
   zoomOutBtn.addEventListener("click", () => adjustCameraDistance(0.1));
+  moveUpBtn.addEventListener("click", () => adjustCameraPose(0, 5));
+  moveDownBtn.addEventListener("click", () => adjustCameraPose(0, -5));
+  moveLeftBtn.addEventListener("click", () => adjustCameraPose(-5, 0));
+  moveRightBtn.addEventListener("click", () => adjustCameraPose(5, 0));
 
   orbitCanvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();

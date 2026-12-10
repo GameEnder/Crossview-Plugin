@@ -42,7 +42,8 @@ The plugin uses WanGP's installed geometry models and dependencies. MoGe-2 weigh
 ## Camera controls
 
 - Drag the orbit sphere to set azimuth and elevation. Drag its background to rotate the sphere view.
-- Use the **+** and **−** buttons in the orbit picker, or the mouse wheel, to move the camera closer or farther away. With keyframes enabled, zoom adjusts the distance of the whole camera move.
+- Use the directional buttons at the lower-left of the orbit picker to nudge the camera by 5° per click. With keyframes enabled, they edit the current frame and add a keyframe there if needed.
+- Use the **+** and **−** buttons in the orbit picker, or the mouse wheel, to move the camera closer or farther away. With keyframes enabled, zoom changes the distance at the current frame and creates a keyframe there if needed.
 - Drag the live preview to orbit; use the mouse wheel to adjust distance.
 - Scrub or play the timeline to inspect the warp across the clip.
 - Click **KEY** to add or remove a keyframe at the current frame. Right-click a keyframe marker to remove it.

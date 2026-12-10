@@ -62,7 +62,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
     def __init__(self):
         super().__init__()
         self.name = PLUGIN_NAME
-        self.version = "1.1.0"
+        self.version = "1.1.1"
         self.description = (
             "Depth-warped camera viewpoint synthesis for MiniMax-H3 Ref2VA CrossView-Warp LoRA "
             "(MoGe-2 / Depth Anything, 3D Orbit Picker, Live Preview, and Keyframed Camera Moves)."
