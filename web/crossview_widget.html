@@ -130,6 +130,28 @@
     flex: 1;
     min-height: 0;
   }
+  .orbit-zoom-controls {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .orbit-zoom-btn {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #454b5d;
+    border-radius: 5px;
+    background: rgba(28, 30, 38, 0.92);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .orbit-zoom-btn:hover { background: #353b4e; }
   .strip {
     display: flex;
     align-items: center;
@@ -240,9 +262,15 @@
     <div class="pane orbit-pane">
       <div class="pane-head">
         <b>3D Orbit Picker</b>
-        <span>Drag handle: orbit &middot; Drag bg: rotate view &middot; Wheel: dist &middot; Right-click: keyframe</span>
+        <span>Drag handle: orbit &middot; Drag bg: rotate view &middot; Wheel / + −: zoom &middot; Right-click: keyframe</span>
       </div>
-      <div class="canvas-wrap"><canvas id="orbitCanvas"></canvas></div>
+      <div class="canvas-wrap">
+        <canvas id="orbitCanvas"></canvas>
+        <div class="orbit-zoom-controls" role="group" aria-label="Camera zoom">
+          <button class="orbit-zoom-btn" id="zoomInBtn" type="button" title="Move camera closer" aria-label="Zoom in">+</button>
+          <button class="orbit-zoom-btn" id="zoomOutBtn" type="button" title="Move camera farther away" aria-label="Zoom out">−</button>
+        </div>
+      </div>
     </div>
 
     <div class="pane preview-pane">
@@ -417,6 +445,8 @@
   const scrubFill = document.getElementById("scrubFill");
   const scrubHead = document.getElementById("scrubHead");
   const scrubKfs = document.getElementById("scrubKfs");
+  const zoomInBtn = document.getElementById("zoomInBtn");
+  const zoomOutBtn = document.getElementById("zoomOutBtn");
 
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -457,6 +487,16 @@
       }, 60);
     }
     requestPreview();
+  }
+
+  function adjustCameraDistance(delta) {
+    const kfs = params.use_keyframes ? parseKfs(params.keyframes) : [];
+    if (kfs.length) {
+      for (const kf of kfs) kf.dist = round2(clamp(kf.dist + delta, 0.1, 3.0));
+      params.keyframes = JSON.stringify(kfs);
+    }
+    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
+    notifyParams(false);
   }
 
   function updateBadges() {
@@ -832,9 +872,11 @@
         }
       }
     }
-    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
-    notifyParams(false);
+    adjustCameraDistance(delta);
   }, { passive: false });
+
+  zoomInBtn.addEventListener("click", () => adjustCameraDistance(-0.1));
+  zoomOutBtn.addEventListener("click", () => adjustCameraDistance(0.1));
 
   orbitCanvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -1015,8 +1057,7 @@
   previewCanvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.05 : -0.05;
-    params.distance = round2(clamp(Number(params.distance || 1.0) + delta, 0.1, 3.0));
-    notifyParams(false);
+    adjustCameraDistance(delta);
   }, { passive: false });
   previewCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
