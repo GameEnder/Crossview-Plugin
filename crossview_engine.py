@@ -25,7 +25,7 @@ _PIVOT_BAND = 0.06
 _ISO_COLOUR = np.array([80.0, 220.0, 200.0], dtype=np.float32)
 
 DEFAULT_WARP_PARAMS: dict[str, Any] = {
-    "azimuth": -30.0,
+    "azimuth": 0.0,
     "elevation": 20.0,
     "distance": 1.0,
     "hfov": 50.0,
@@ -632,8 +632,15 @@ def build_warp(
 
     keep_source_aim = bool(kw["keep_source_aim"])
 
+    # Keep the source camera's aim fixed while the orbit center is edited.
+    # Deriving this from each manual/keyframed pivot couples its XYZ sliders:
+    # moving the pivot also moves the aim point, which can cancel or redirect
+    # the intended camera motion. The auto pivot provides the source framing
+    # depth independently of the selected orbit center.
+    source_aim = np.array([0.0, 0.0, max(float(np.linalg.norm(auto_pivot)), 1e-3)])
+
     def _aim_of(p: np.ndarray) -> np.ndarray | None:
-        return np.array([0.0, 0.0, max(float(np.linalg.norm(p)), 1e-3)]) if keep_source_aim else None
+        return source_aim if keep_source_aim else None
 
     def _pivot_of(sample: dict[str, float]) -> np.ndarray:
         if not kw["pivot_override"] or pivot_mask is not None:

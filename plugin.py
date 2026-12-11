@@ -62,7 +62,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
     def __init__(self):
         super().__init__()
         self.name = PLUGIN_NAME
-        self.version = "1.1.1"
+        self.version = "1.1.2"
         self.description = (
             "Depth-warped camera viewpoint synthesis for MiniMax-H3 Ref2VA CrossView-Warp LoRA "
             "(MoGe-2 / Depth Anything, 3D Orbit Picker, Live Preview, and Keyframed Camera Moves)."
@@ -212,8 +212,15 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             azimuth: "#cvw_azimuth input",
             elevation: "#cvw_elevation input",
             distance: "#cvw_distance input",
+            hfov: "#cvw_hfov input",
+            vertical_shift: "#cvw_vertical_shift input",
+            keep_source_aim: "#cvw_keep_source_aim input[type='checkbox']",
             use_keyframes: "#cvw_use_keyframes input[type='checkbox']",
             keyframes: "#cvw_keyframes textarea, #cvw_keyframes input",
+            pivot_override: "#cvw_pivot_override input[type='checkbox']",
+            pivot_x: "#cvw_pivot_x input",
+            pivot_y: "#cvw_pivot_y input",
+            pivot_z: "#cvw_pivot_z input",
           };
 
           function setGradioInput(selector, value) {
@@ -770,41 +777,48 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                         prep_status = gr.Markdown("Upload a source video and click **Prepare Geometry & Load Preview**.")
                         cache_info_payload = gr.Textbox(visible=False, elem_id="cvw_cache_info_payload")
 
-                    with gr.Accordion("Camera Pose & Orbit Controls", open=True):
-                        with gr.Row():
-                            azimuth = gr.Slider(
-                                label="Azimuth (°)", minimum=-180.0, maximum=180.0, step=0.5,
-                                value=DEFAULT_WARP_PARAMS["azimuth"], elem_id="cvw_azimuth",
-                            )
-                            elevation = gr.Slider(
-                                label="Elevation (°)", minimum=-90.0, maximum=90.0, step=0.5,
-                                value=DEFAULT_WARP_PARAMS["elevation"], elem_id="cvw_elevation",
-                            )
-                        with gr.Row():
-                            distance = gr.Slider(
-                                label="Distance (1.0 = source)", minimum=0.1, maximum=3.0, step=0.05,
-                                value=DEFAULT_WARP_PARAMS["distance"], elem_id="cvw_distance",
-                            )
-                            hfov = gr.Slider(
-                                label="HFOV (°; 0 = auto MoGe)", minimum=0.0, maximum=120.0, step=1.0,
-                                value=DEFAULT_WARP_PARAMS["hfov"],
-                            )
-                        with gr.Row():
-                            vertical_shift = gr.Slider(
-                                label="Vertical Shift", minimum=-1.0, maximum=1.0, step=0.02,
-                                value=DEFAULT_WARP_PARAMS["vertical_shift"],
-                            )
-                            keep_source_aim = gr.Checkbox(
-                                label="Keep Source Aim (recommended)",
-                                value=DEFAULT_WARP_PARAMS["keep_source_aim"],
-                            )
+                    azimuth = gr.Slider(
+                        label="Azimuth (°)", minimum=-180.0, maximum=180.0, step=0.5,
+                        value=DEFAULT_WARP_PARAMS["azimuth"], visible=False, elem_id="cvw_azimuth",
+                    )
+                    elevation = gr.Slider(
+                        label="Elevation (°)", minimum=-90.0, maximum=90.0, step=0.5,
+                        value=DEFAULT_WARP_PARAMS["elevation"], visible=False, elem_id="cvw_elevation",
+                    )
+                    distance = gr.Slider(
+                        label="Distance (1.0 = source)", minimum=0.1, maximum=3.0, step=0.05,
+                        value=DEFAULT_WARP_PARAMS["distance"], visible=False, elem_id="cvw_distance",
+                    )
+                    hfov = gr.Slider(
+                        label="HFOV (°; 0 = auto MoGe)", minimum=0.0, maximum=120.0, step=1.0,
+                        value=DEFAULT_WARP_PARAMS["hfov"], visible=False, elem_id="cvw_hfov",
+                    )
+                    vertical_shift = gr.Slider(
+                        label="Vertical Shift", minimum=-1.0, maximum=1.0, step=0.02,
+                        value=DEFAULT_WARP_PARAMS["vertical_shift"], visible=False, elem_id="cvw_vertical_shift",
+                    )
+                    keep_source_aim = gr.Checkbox(
+                        label="Keep Source Aim (recommended)",
+                        value=DEFAULT_WARP_PARAMS["keep_source_aim"], visible=False, elem_id="cvw_keep_source_aim",
+                    )
 
-                    with gr.Accordion("Pivot, MoGe Smoothing & Depth Options", open=False):
-                        with gr.Row():
-                            pivot_override = gr.Checkbox(label="Pivot Override", value=True)
-                            pivot_x = gr.Number(label="Pivot X", value=0.0, precision=3)
-                            pivot_y = gr.Number(label="Pivot Y", value=0.0, precision=3)
-                            pivot_z = gr.Number(label="Pivot Z", value=1.05, precision=3)
+                    pivot_override = gr.Checkbox(
+                        label="Pivot Override", value=True, visible=False, elem_id="cvw_pivot_override",
+                    )
+                    pivot_x = gr.Slider(
+                        label="Pivot X", minimum=-100.0, maximum=100.0, step=0.1,
+                        value=DEFAULT_WARP_PARAMS["pivot_x"], visible=False, elem_id="cvw_pivot_x",
+                    )
+                    pivot_y = gr.Slider(
+                        label="Pivot Y", minimum=-100.0, maximum=100.0, step=0.1,
+                        value=DEFAULT_WARP_PARAMS["pivot_y"], visible=False, elem_id="cvw_pivot_y",
+                    )
+                    pivot_z = gr.Slider(
+                        label="Pivot Z", minimum=0.01, maximum=100.0, step=0.01,
+                        value=DEFAULT_WARP_PARAMS["pivot_z"], visible=False, elem_id="cvw_pivot_z",
+                    )
+
+                    with gr.Accordion("MoGe Smoothing & Depth Options", open=False):
                         pivot_mask_img = gr.Image(
                             label="Optional Pivot Mask (frame 0 subject mask)",
                             type="filepath",
@@ -847,7 +861,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 with gr.Column(scale=7, min_width=520):
                     gr.HTML(
                         value=(
-                            f'<div id="cvw_widget_iframe" style="width:100%;height:500px;border:1px solid #2e3240;'
+                            f'<div id="cvw_widget_iframe" style="width:100%;height:650px;border:1px solid #2e3240;'
                             f'border-radius:8px;overflow:hidden;background:#16171d;">'
                             f'<iframe id="cvw_widget_frame" src=".{WEB_PATH}/?embedded=1" '
                             f'style="width:100%;height:100%;border:0;display:block;"></iframe></div>'

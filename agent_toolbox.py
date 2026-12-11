@@ -49,6 +49,9 @@ TOOLBOX_GUIDE = (
     "- Call `warp_video` if you only want the depth-warped control video (with magenta disocclusion holes) and orbit diagram.\n"
     "- Keep camera offsets inside the Green zone (±45° azimuth, +30°/-20° elevation) or Yellow zone (±90° azimuth, "
     "+45°/-35° elevation). Avoid near-zero offsets (e.g. <5° total move).\n"
+    "- Camera pose controls and manual pivot controls are available together in the 3D Orbit Picker UI. The default "
+    "azimuth is 0°; choose an explicit non-zero angle for a reshoot. Manual pivot X and Y accept -100..100, and Z "
+    "accepts 0.01..100 (positive depth); a pivot mask takes precedence over those coordinates.\n"
     "- Keep `crossview` in `prompt` (e.g. `crossview.` or `crossview. <description of unseen areas>`).\n"
     "- In Showrunner productions, pass the returned `output_file` to `showrunner` `record_take` to attach the reshot clip to a shot."
 )
@@ -161,7 +164,7 @@ class CrossViewAgent:
             parameters={
                 "source": {"description": "Source video path, @alias, or Gallery media id."},
                 "output": {"description": "Optional output .mp4 file or folder path for the warp video."},
-                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180). Negative=left, positive=right. Best within ±45° (green) or ±90° (yellow)."},
+                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180, default 0). Negative=left, positive=right. Best within ±45° (green) or ±90° (yellow)."},
                 "elevation": {"description": "Vertical orbit angle in degrees (-90..90). Positive=higher, negative=lower. Best within +30°/-20° (green)."},
                 "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0). Current LoRA follows angles much better than distance."},
                 "hfov": {"description": "Horizontal FOV in degrees (20..120, or 0 for auto from MoGe-2 intrinsics)."},
@@ -173,6 +176,9 @@ class CrossViewAgent:
                 "resize_mode": {"enum": ["crop", "resize"], "description": "Fit mode to target resolution."},
                 "keep_source_aim": {"description": "Keep source camera aim while orbiting pivot (recommended true)."},
                 "pivot_override": {"description": "Use explicit pivot_x/y/z instead of auto central foreground centroid."},
+                "pivot_x": {"minimum": -100, "maximum": 100, "description": "Manual pivot X in source-camera depth units (+ right, default 0; range -100..100). Used when pivot_override is true and no pivot_mask is supplied."},
+                "pivot_y": {"minimum": -100, "maximum": 100, "description": "Manual pivot Y in source-camera depth units (+ down, default 0; range -100..100). Used when pivot_override is true and no pivot_mask is supplied."},
+                "pivot_z": {"minimum": 0.01, "maximum": 100, "description": "Manual pivot depth in source-camera depth units (default 1.05; range 0.01..100). Larger values place the pivot farther from the camera."},
                 "pivot_mask": {"description": "Optional subject mask image on frame 0 to anchor the orbit pivot."},
                 "scale_smooth": {"minimum": 0, "maximum": 300, "description": "MoGe-2 temporal scale smoothing radius in frames (0=off, e.g. 12 removes flicker)."},
                 "keyframes": {"description": "Optional JSON list or Python list of keyframes [{f, az, el, dist, ...}] for animated camera moves."},
@@ -196,7 +202,7 @@ class CrossViewAgent:
                 "source": {"description": "Source video path, @alias, or Gallery media id (e.g. a Showrunner take or input video)."},
                 "output": {"description": "Optional output .mp4 file or folder path; omitted saves to @outputs/crossview_warp/."},
                 "prompt": {"description": "Text prompt; keeps/prepends the 'crossview.' trigger word. Optionally describe newly revealed disoccluded areas."},
-                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180). Green zone: ±45°, Yellow zone: ±90°."},
+                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180, default 0). Green zone: ±45°, Yellow zone: ±90°."},
                 "elevation": {"description": "Vertical orbit angle in degrees (-90..90). Green zone: +30°/-20°, Yellow zone: +45°/-35°."},
                 "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0)."},
                 "hfov": {"description": "Horizontal FOV in degrees (20..120, or 0 for auto from MoGe-2)."},
@@ -208,6 +214,9 @@ class CrossViewAgent:
                 "resize_mode": {"enum": ["crop", "resize"], "description": "Fit mode to target resolution."},
                 "keep_source_aim": {"description": "Keep source camera aim while orbiting pivot (recommended true)."},
                 "pivot_override": {"description": "Use explicit pivot_x/y/z instead of auto pivot."},
+                "pivot_x": {"minimum": -100, "maximum": 100, "description": "Manual pivot X in source-camera depth units (+ right, default 0; range -100..100). Used when pivot_override is true and no pivot_mask is supplied."},
+                "pivot_y": {"minimum": -100, "maximum": 100, "description": "Manual pivot Y in source-camera depth units (+ down, default 0; range -100..100). Used when pivot_override is true and no pivot_mask is supplied."},
+                "pivot_z": {"minimum": 0.01, "maximum": 100, "description": "Manual pivot depth in source-camera depth units (default 1.05; range 0.01..100). Larger values place the pivot farther from the camera."},
                 "pivot_mask": {"description": "Optional frame-0 mask image of the subject to orbit."},
                 "scale_smooth": {"minimum": 0, "maximum": 300, "description": "MoGe-2 temporal scale smoothing radius in frames (0=off)."},
                 "keyframes": {"description": "Optional JSON string or list of keyframes [{f, az, el, dist, ...}] for animated camera moves."},
@@ -431,7 +440,7 @@ class CrossViewAgent:
         ctx,
         source: str,
         output: str | None = None,
-        azimuth: float = -30.0,
+        azimuth: float = 0.0,
         elevation: float = 20.0,
         distance: float = 1.0,
         hfov: float = 50.0,
@@ -516,7 +525,7 @@ class CrossViewAgent:
         source: str,
         output: str | None = None,
         prompt: str = "crossview.",
-        azimuth: float = -30.0,
+        azimuth: float = 0.0,
         elevation: float = 20.0,
         distance: float = 1.0,
         hfov: float = 50.0,

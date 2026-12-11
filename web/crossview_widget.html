@@ -86,7 +86,7 @@
   .badge strong { color: var(--text); }
   .stage {
     display: grid;
-    grid-template-columns: 1fr 1.25fr;
+    grid-template-columns: 1.15fr 1.25fr;
     gap: 8px;
     flex: 1;
     min-height: 0;
@@ -189,6 +189,148 @@
     touch-action: manipulation;
   }
   .orbit-nav-btn:hover { background: #353b4e; }
+  .orbit-pivot-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--border);
+    background: #14151b;
+    flex-shrink: 0;
+  }
+  .orbit-pivot-heading,
+  .orbit-pivot-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .orbit-pivot-heading {
+    color: var(--text);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .orbit-pivot-override {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+    cursor: pointer;
+  }
+  .orbit-pivot-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 12px;
+  }
+  .orbit-pivot-control:last-child { grid-column: 1 / -1; }
+  .orbit-pivot-label-row {
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.1;
+  }
+  .orbit-pivot-value {
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .orbit-pivot-value-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .orbit-pivot-nudge {
+    display: inline-grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: #222530;
+    color: var(--text);
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .orbit-pivot-nudge:hover { background: #353b4e; }
+  .orbit-pivot-nudge:disabled { opacity: 0.4; cursor: default; }
+  .orbit-pivot-control input[type="range"] {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .orbit-pivot-note {
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 1.2;
+  }
+  .orbit-pivot-controls.is-disabled .orbit-pivot-grid { opacity: 0.45; }
+  .orbit-camera-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 12px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--border);
+    background: #14151b;
+    flex-shrink: 0;
+  }
+  .orbit-camera-control { min-width: 0; }
+  .orbit-camera-control label,
+  .orbit-camera-control .orbit-camera-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    margin-bottom: 1px;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.1;
+  }
+  .orbit-camera-value {
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .orbit-camera-value-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .orbit-camera-nudge {
+    display: inline-grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: #222530;
+    color: var(--text);
+    font-size: 9px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .orbit-camera-nudge:hover { background: #353b4e; }
+  .orbit-camera-control input[type="range"] {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .orbit-camera-check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    align-self: center;
+    color: var(--muted);
+    font-size: 10px;
+    cursor: pointer;
+  }
   .strip {
     display: flex;
     align-items: center;
@@ -290,7 +432,7 @@
       </div>
     </div>
     <div class="toolbar-right">
-      <div class="badge" id="poseBadge">az <strong>-30.0&deg;</strong> &nbsp;el <strong>+20.0&deg;</strong> &nbsp;dist <strong>1.00x</strong></div>
+      <div class="badge" id="poseBadge">az <strong>+0.0&deg;</strong> &nbsp;el <strong>+20.0&deg;</strong> &nbsp;dist <strong>1.00x</strong></div>
       <div class="badge" id="cacheBadge">No clip cached — click Prepare Geometry</div>
     </div>
   </div>
@@ -318,6 +460,54 @@
             <button class="orbit-nav-btn" id="moveRightBtn" type="button" title="Move camera right 5°" aria-label="Move camera right">▶</button>
           </div>
         </div>
+      </div>
+      <div class="orbit-camera-controls" id="orbitCameraControls">
+        <div class="orbit-camera-control">
+          <label for="azimuthInput"><span>Azimuth (°)</span><span class="orbit-camera-value-controls"><button class="orbit-camera-nudge" type="button" data-camera-key="azimuth" data-camera-delta="-0.5" title="Decrease azimuth by 0.5°" aria-label="Decrease azimuth">◀</button><output class="orbit-camera-value" id="azimuthValue">0.0</output><button class="orbit-camera-nudge" type="button" data-camera-key="azimuth" data-camera-delta="0.5" title="Increase azimuth by 0.5°" aria-label="Increase azimuth">▶</button></span></label>
+          <input id="azimuthInput" type="range" min="-180" max="180" step="0.5" />
+        </div>
+        <div class="orbit-camera-control">
+          <label for="elevationInput"><span>Elevation (°)</span><span class="orbit-camera-value-controls"><button class="orbit-camera-nudge" type="button" data-camera-key="elevation" data-camera-delta="-0.5" title="Decrease elevation by 0.5°" aria-label="Decrease elevation">◀</button><output class="orbit-camera-value" id="elevationValue">20.0</output><button class="orbit-camera-nudge" type="button" data-camera-key="elevation" data-camera-delta="0.5" title="Increase elevation by 0.5°" aria-label="Increase elevation">▶</button></span></label>
+          <input id="elevationInput" type="range" min="-90" max="90" step="0.5" />
+        </div>
+        <div class="orbit-camera-control">
+          <label for="distanceInput"><span>Distance</span><span class="orbit-camera-value-controls"><button class="orbit-camera-nudge" type="button" data-camera-key="distance" data-camera-delta="-0.05" title="Decrease distance by 0.05" aria-label="Decrease distance">◀</button><output class="orbit-camera-value" id="distanceValue">1.00×</output><button class="orbit-camera-nudge" type="button" data-camera-key="distance" data-camera-delta="0.05" title="Increase distance by 0.05" aria-label="Increase distance">▶</button></span></label>
+          <input id="distanceInput" type="range" min="0.1" max="3" step="0.05" />
+        </div>
+        <div class="orbit-camera-control">
+          <label for="hfovInput"><span>HFOV (0 = auto MoGe)</span><span class="orbit-camera-value-controls"><button class="orbit-camera-nudge" type="button" data-camera-key="hfov" data-camera-delta="-1" title="Decrease HFOV by 1°" aria-label="Decrease HFOV">◀</button><output class="orbit-camera-value" id="hfovValue">50°</output><button class="orbit-camera-nudge" type="button" data-camera-key="hfov" data-camera-delta="1" title="Increase HFOV by 1°" aria-label="Increase HFOV">▶</button></span></label>
+          <input id="hfovInput" type="range" min="0" max="120" step="1" />
+        </div>
+        <div class="orbit-camera-control">
+          <label for="verticalShiftInput"><span>Vertical Shift</span><span class="orbit-camera-value-controls"><button class="orbit-camera-nudge" type="button" data-camera-key="vertical_shift" data-camera-delta="-0.02" title="Decrease vertical shift by 0.02" aria-label="Decrease vertical shift">◀</button><output class="orbit-camera-value" id="verticalShiftValue">0.00</output><button class="orbit-camera-nudge" type="button" data-camera-key="vertical_shift" data-camera-delta="0.02" title="Increase vertical shift by 0.02" aria-label="Increase vertical shift">▶</button></span></label>
+          <input id="verticalShiftInput" type="range" min="-1" max="1" step="0.02" />
+        </div>
+        <label class="orbit-camera-check" title="Keep the source framing while moving the orbit center.">
+          <input id="keepSourceAimInput" type="checkbox" /> Keep Source Aim
+        </label>
+      </div>
+      <div class="orbit-pivot-controls" id="orbitPivotControls">
+        <div class="orbit-pivot-heading">
+          <span>Manual pivot</span>
+          <label class="orbit-pivot-override" title="Use the XYZ sliders instead of the estimated pivot.">
+            <input id="pivotOverrideInput" type="checkbox" /> Override
+          </label>
+        </div>
+        <div class="orbit-pivot-grid">
+          <label class="orbit-pivot-control">
+            <span class="orbit-pivot-label-row"><span>X (+ right)</span><span class="orbit-pivot-value-controls"><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_x" data-pivot-delta="-0.1" aria-label="Decrease pivot X" title="Decrease by 0.1">◀</button><output class="orbit-pivot-value" id="pivotXValue">0.000</output><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_x" data-pivot-delta="0.1" aria-label="Increase pivot X" title="Increase by 0.1">▶</button></span></span>
+            <input id="pivotXInput" type="range" min="-100" max="100" step="0.1" />
+          </label>
+          <label class="orbit-pivot-control">
+            <span class="orbit-pivot-label-row"><span>Y (+ down)</span><span class="orbit-pivot-value-controls"><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_y" data-pivot-delta="-0.1" aria-label="Decrease pivot Y" title="Decrease by 0.1">◀</button><output class="orbit-pivot-value" id="pivotYValue">0.000</output><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_y" data-pivot-delta="0.1" aria-label="Increase pivot Y" title="Increase by 0.1">▶</button></span></span>
+            <input id="pivotYInput" type="range" min="-100" max="100" step="0.1" />
+          </label>
+          <label class="orbit-pivot-control">
+            <span class="orbit-pivot-label-row"><span>Z (depth)</span><span class="orbit-pivot-value-controls"><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_z" data-pivot-delta="-0.1" aria-label="Decrease pivot Z" title="Decrease by 0.1">◀</button><output class="orbit-pivot-value" id="pivotZValue">1.050</output><button class="orbit-pivot-nudge" type="button" data-pivot-key="pivot_z" data-pivot-delta="0.1" aria-label="Increase pivot Z" title="Increase by 0.1">▶</button></span></span>
+            <input id="pivotZInput" type="range" min="0.01" max="100" step="0.01" />
+          </label>
+        </div>
+        <div class="orbit-pivot-note">Depth units · A Pivot Mask overrides these coordinates.</div>
       </div>
     </div>
 
@@ -348,7 +538,7 @@
 <script>
 (() => {
   const DEFAULTS = {
-    azimuth: -30.0,
+    azimuth: 0.0,
     elevation: 20.0,
     distance: 1.0,
     hfov: 50.0,
@@ -549,6 +739,25 @@
   const moveDownBtn = document.getElementById("moveDownBtn");
   const moveLeftBtn = document.getElementById("moveLeftBtn");
   const moveRightBtn = document.getElementById("moveRightBtn");
+  const azimuthInput = document.getElementById("azimuthInput");
+  const elevationInput = document.getElementById("elevationInput");
+  const distanceInput = document.getElementById("distanceInput");
+  const hfovInput = document.getElementById("hfovInput");
+  const verticalShiftInput = document.getElementById("verticalShiftInput");
+  const keepSourceAimInput = document.getElementById("keepSourceAimInput");
+  const azimuthValue = document.getElementById("azimuthValue");
+  const elevationValue = document.getElementById("elevationValue");
+  const distanceValue = document.getElementById("distanceValue");
+  const hfovValue = document.getElementById("hfovValue");
+  const verticalShiftValue = document.getElementById("verticalShiftValue");
+  const orbitPivotControls = document.getElementById("orbitPivotControls");
+  const pivotOverrideInput = document.getElementById("pivotOverrideInput");
+  const pivotXInput = document.getElementById("pivotXInput");
+  const pivotYInput = document.getElementById("pivotYInput");
+  const pivotZInput = document.getElementById("pivotZInput");
+  const pivotXValue = document.getElementById("pivotXValue");
+  const pivotYValue = document.getElementById("pivotYValue");
+  const pivotZValue = document.getElementById("pivotZValue");
 
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -630,10 +839,111 @@
     notifyParams(false);
   }
 
+  function updatePivotControls() {
+    const values = [
+      [pivotXInput, pivotXValue, params.pivot_x, -100, 100],
+      [pivotYInput, pivotYValue, params.pivot_y, -100, 100],
+      [pivotZInput, pivotZValue, params.pivot_z, 0.01, 100],
+    ];
+    const enabled = Boolean(params.pivot_override);
+    pivotOverrideInput.checked = enabled;
+    orbitPivotControls.classList.toggle("is-disabled", !enabled);
+    for (const [slider, output, rawValue, min, max] of values) {
+      const value = clamp(Number(rawValue ?? 0), min, max);
+      slider.value = String(value);
+      output.value = value.toFixed(3);
+      output.textContent = value.toFixed(3);
+      slider.disabled = !enabled;
+    }
+  }
+
+  function bindPivotSlider(slider, key) {
+    slider.addEventListener("input", () => {
+      params[key] = Number(slider.value);
+      updatePivotControls();
+      notifyParams(false);
+    });
+  }
+
+  function updateCameraControls() {
+    const az = Number(params.azimuth ?? 0);
+    const el = Number(params.elevation ?? 20);
+    const dist = Number(params.distance ?? 1);
+    const fov = Number(params.hfov ?? 50);
+    const shift = Number(params.vertical_shift ?? 0);
+    azimuthInput.value = String(az);
+    elevationInput.value = String(el);
+    distanceInput.value = String(dist);
+    hfovInput.value = String(fov);
+    verticalShiftInput.value = String(shift);
+    keepSourceAimInput.checked = Boolean(params.keep_source_aim);
+    azimuthValue.value = `${az >= 0 ? "+" : ""}${az.toFixed(1)}°`;
+    azimuthValue.textContent = azimuthValue.value;
+    elevationValue.value = `${el >= 0 ? "+" : ""}${el.toFixed(1)}°`;
+    elevationValue.textContent = elevationValue.value;
+    distanceValue.value = `${dist.toFixed(2)}×`;
+    distanceValue.textContent = distanceValue.value;
+    hfovValue.value = fov === 0 ? "Auto" : `${fov.toFixed(0)}°`;
+    hfovValue.textContent = hfovValue.value;
+    verticalShiftValue.value = shift.toFixed(2);
+    verticalShiftValue.textContent = verticalShiftValue.value;
+  }
+
+  for (const [slider, key] of [
+    [azimuthInput, "azimuth"],
+    [elevationInput, "elevation"],
+    [distanceInput, "distance"],
+    [hfovInput, "hfov"],
+    [verticalShiftInput, "vertical_shift"],
+  ]) {
+    slider.addEventListener("input", () => {
+      params[key] = Number(slider.value);
+      updateCameraControls();
+      notifyParams(false);
+    });
+  }
+  document.querySelectorAll(".orbit-camera-nudge").forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.cameraKey;
+      const slider = {
+        azimuth: azimuthInput,
+        elevation: elevationInput,
+        distance: distanceInput,
+        hfov: hfovInput,
+        vertical_shift: verticalShiftInput,
+      }[key];
+      const next = clamp(Number(slider.value) + Number(button.dataset.cameraDelta), Number(slider.min), Number(slider.max));
+      slider.value = String(Number(next.toFixed(3)));
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  keepSourceAimInput.addEventListener("change", () => {
+    params.keep_source_aim = keepSourceAimInput.checked;
+    notifyParams(false);
+  });
+
+  pivotOverrideInput.addEventListener("change", () => {
+    params.pivot_override = pivotOverrideInput.checked;
+    updatePivotControls();
+    notifyParams(false);
+  });
+  bindPivotSlider(pivotXInput, "pivot_x");
+  bindPivotSlider(pivotYInput, "pivot_y");
+  bindPivotSlider(pivotZInput, "pivot_z");
+  document.querySelectorAll(".orbit-pivot-nudge").forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.pivotKey;
+      const slider = key === "pivot_x" ? pivotXInput : key === "pivot_y" ? pivotYInput : pivotZInput;
+      slider.value = String(clamp(Number(slider.value) + Number(button.dataset.pivotDelta), Number(slider.min), Number(slider.max)));
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+
   function updateBadges() {
     const az = Number(params.azimuth || 0);
     const el = Number(params.elevation || 0);
     const dist = Number(params.distance || 1);
+    updateCameraControls();
     poseBadge.innerHTML = `az <strong>${az >= 0 ? "+" : ""}${az.toFixed(1)}&deg;</strong> &nbsp;el <strong>${el >= 0 ? "+" : ""}${el.toFixed(1)}&deg;</strong> &nbsp;dist <strong>${dist.toFixed(2)}x</strong>`;
     if (cacheInfo) {
       cacheBadge.innerHTML = `Cached <strong>${cacheInfo.count}f</strong> @ ${cacheInfo.w}&times;${cacheInfo.h} (${cacheInfo.source}, ${cacheInfo.mb} MB)`;
@@ -645,6 +955,7 @@
     const kfs = parseKfs(params.keyframes);
     const hasAtPlayhead = kfs.some((k) => k.f === frameIndex);
     keyBtn.classList.toggle("active", hasAtPlayhead);
+    updatePivotControls();
   }
 
   function renderScrubBar() {
@@ -700,7 +1011,7 @@
     octx.fillRect(0, 0, W, H);
 
     const cx = W / 2, cy = H / 2;
-    const R = Math.max(40, (Math.min(W, H) / 2 - 14) * 0.62);
+    const R = Math.max(40, (Math.min(W, H) / 2 - 14) * 0.96);
     orbitGeom = { cx, cy, R };
 
     // Sphere disc

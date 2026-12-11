@@ -41,6 +41,7 @@ The plugin uses WanGP's installed geometry models and dependencies. MoGe-2 weigh
 
 ## Camera controls
 
+- Adjust **Azimuth**, **Elevation**, **Distance**, **HFOV**, and **Vertical Shift** with the controls directly beneath the 3D Orbit Picker. Toggle **Keep Source Aim** there to preserve the source framing.
 - Drag the orbit sphere to set azimuth and elevation. Drag its background to rotate the sphere view.
 - Use the directional buttons at the lower-left of the orbit picker to nudge the camera by 5° per click. With keyframes enabled, they edit the current frame and add a keyframe there if needed.
 - Use the **+** and **−** buttons in the orbit picker, or the mouse wheel, to move the camera closer or farther away. With keyframes enabled, zoom changes the distance at the current frame and creates a keyframe there if needed.
@@ -55,6 +56,7 @@ The plugin uses WanGP's installed geometry models and dependencies. MoGe-2 weigh
 - Include the trigger word `crossview` in the prompt. Describe what should appear in areas revealed by the new viewpoint.
 - A LoRA strength of `0.8`–`1.0` is a useful starting range.
 - Keep **Keep Source Aim** enabled to preserve the source framing while orbiting around the pivot.
+- Use the **Manual Pivot** sliders beneath the 3D Orbit Picker to adjust the orbit center while watching the preview. Enable **Override** to use them; X positive moves right, Y positive moves down, and larger Z moves the pivot farther away. A Pivot Mask takes precedence over these coordinates.
 - **Keep Source Audio** attaches the original soundtrack after generation. Audio does not condition generation or synchronize generated speech.
 - The optional MiniMax-H3 VAE upsampler offers X2 detail at 1x, 1.5x, or 2x scale.
 
