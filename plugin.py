@@ -15,6 +15,7 @@ from fastapi import Request
 from PIL import Image
 
 from shared.gradio.progress import WangpProgress
+from shared.gradio.gallery import AdvancedMediaGallery
 from shared.utils.plugins import WAN2GPPlugin
 from shared.utils.process_locks import acquire_GPU_ressources, any_GPU_process_running, release_GPU_ressources
 
@@ -62,7 +63,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
     def __init__(self):
         super().__init__()
         self.name = PLUGIN_NAME
-        self.version = "1.1.2"
+        self.version = "1.2.0"
         self.description = (
             "Depth-warped camera viewpoint synthesis for MiniMax-H3 Ref2VA CrossView-Warp LoRA "
             "(MoGe-2 / Depth Anything, 3D Orbit Picker, Live Preview, and Keyframed Camera Moves)."
@@ -73,6 +74,8 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
         self._session_lock = threading.Lock()
         self._prepared_clip: dict[str, Any] | None = None
         self._active_job: dict[str, Any] = {"job": None}
+        self._generation_preview_lock = threading.Lock()
+        self._generation_preview: tuple[bytes, str, int] | None = None
         self._bridge_status: tuple[bool, str] = (False, "not_initialized")
 
     def query_checkpoint_inventory(self):
@@ -131,6 +134,18 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 "params": params_copy,
                 "cache_info": self._preview_cache.get_info("default"),
             })
+
+        @app.get("/denoising-preview")
+        def get_denoising_preview():
+            with self._generation_preview_lock:
+                preview = self._generation_preview
+            if preview is None:
+                return Response(status_code=204)
+            return Response(
+                content=preview[0],
+                media_type=preview[1],
+                headers={"Cache-Control": "no-store", "X-Preview-Version": str(preview[2])},
+            )
 
         @app.post("/params")
         async def set_params(request: Request):
@@ -276,6 +291,42 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             }
             iframe?.contentWindow?.postMessage({ type: "crossview_warp_cache_ready", info }, "*");
           };
+
+          const refreshDenoisingPreview = async () => {
+            const container = document.querySelector("#cvw_denoising_preview");
+            const image = container?.querySelector("img");
+            const video = container?.querySelector("video");
+            if (!container || !image || !video) return;
+            try {
+              const widget = document.querySelector("#cvw_widget_frame");
+              const endpoint = new URL(widget?.getAttribute("src") || "./crossview_warp_api/", document.baseURI);
+              endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/denoising-preview";
+              endpoint.search = `t=${Date.now()}`;
+              const response = await fetch(endpoint, { cache: "no-store" });
+              if (response.status === 204) {
+                image.style.display = "none";
+                video.style.display = "none";
+                delete container.dataset.previewVersion;
+                return;
+              }
+              if (!response.ok) return;
+              const version = response.headers.get("X-Preview-Version");
+              if (version && container.dataset.previewVersion === version) return;
+              const blob = await response.blob();
+              const target = response.headers.get("content-type")?.startsWith("video/") ? video : image;
+              const other = target === video ? image : video;
+              const previous = target.dataset.objectUrl;
+              const next = URL.createObjectURL(blob);
+              target.src = next;
+              target.dataset.objectUrl = next;
+              target.style.display = "block";
+              other.style.display = "none";
+              if (version) container.dataset.previewVersion = version;
+              if (previous) URL.revokeObjectURL(previous);
+            } catch (_) {}
+          };
+          refreshDenoisingPreview();
+          window.setInterval(refreshDenoisingPreview, 900);
         })();
         """
 
@@ -548,6 +599,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
         def generate_crossview(
             model_type,
             prompt,
+            reference_images,
             crossview_strength,
             accel_name,
             steps,
@@ -558,6 +610,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             keep_audio,
             two_phase,
             vae_upsampling,
+            previous_takes,
             azimuth, elevation, distance, hfov, vertical_shift,
             depth_ratio, smooth_depth, invert_depth,
             pivot_override, pivot_x, pivot_y, pivot_z, keep_source_aim,
@@ -600,6 +653,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 keep_source_audio=bool(keep_audio and clip["has_audio"]),
                 two_phase_upscale=bool(two_phase),
                 vae_upsampling=vae_upsampling or "",
+                reference_images=reference_images,
             )
 
             class _Callbacks:
@@ -614,6 +668,27 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                     self.ratio = max(0.08, min(0.99, float(getattr(update, "progress", 0)) / 100.0))
                     progress(self.ratio, desc=str(getattr(update, "status", "") or "Generating CrossView video..."))
 
+                def on_preview(self, update):
+                    image = getattr(update, "image", None)
+                    video = getattr(update, "video", None)
+                    if image is None and video is None:
+                        return
+                    from io import BytesIO
+
+                    if video is not None:
+                        preview_bytes, media_type = video, "video/mp4"
+                    else:
+                        buffer = BytesIO()
+                        image.convert("RGB").save(buffer, format="JPEG", quality=85)
+                        preview_bytes, media_type = buffer.getvalue(), "image/jpeg"
+                    with self_plugin._generation_preview_lock:
+                        previous = self_plugin._generation_preview
+                        version = (previous[2] + 1) if previous else 1
+                        self_plugin._generation_preview = (preview_bytes, media_type, version)
+
+            self_plugin = self
+            with self._generation_preview_lock:
+                self._generation_preview = None
             job = api_session.submit_task(task_settings, callbacks=_Callbacks())
             self._active_job["job"] = job
             try:
@@ -629,9 +704,21 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                         generated_path = mux_audio_track(generated_path, clip["source_video_raw"])
                     except Exception as exc:
                         raise gr.Error(f"Video generated, but source audio could not be attached: {exc}") from exc
-                return generated_path, warp_path, orbit_path
+                take_paths = []
+                for item in previous_takes or []:
+                    take_path = item[0] if isinstance(item, (list, tuple)) else item
+                    if isinstance(take_path, str) and take_path not in take_paths and Path(take_path).is_file():
+                        take_paths.append(take_path)
+                if generated_path not in take_paths:
+                    take_paths.append(generated_path)
+                return (
+                    generated_path,
+                    gr.update(value=take_paths, selected_index=len(take_paths) - 1, visible=True),
+                    warp_path,
+                    orbit_path,
+                )
             if result.cancelled:
-                return gr.update(), warp_path, orbit_path
+                return gr.update(), gr.update(), warp_path, orbit_path
             errors = list(result.errors or [])
             raise gr.Error(str(errors[0] if errors else "Generation finished without returning an output file."))
 
@@ -640,6 +727,14 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             if job is not None and not job.done:
                 job.cancel()
                 gr.Info("Abort requested for CrossView generation.")
+
+        def select_crossview_take(takes, evt: gr.SelectData):
+            index = getattr(evt, "index", None)
+            if not isinstance(index, int) or not takes or index < 0 or index >= len(takes):
+                return gr.update()
+            item = takes[index]
+            path = item[0] if isinstance(item, (list, tuple)) else item
+            return path if isinstance(path, str) else gr.update()
 
         def on_accel_change(accel_name):
             cfg = REF2VA_ACCELERATORS.get(accel_name) or {}
@@ -651,7 +746,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             )
 
         def send_to_media_gen_prepare(
-            state_value, model_type, prompt, crossview_strength, accel_name,
+            state_value, model_type, prompt, reference_images, crossview_strength, accel_name,
             steps, flow_shift, sample_solver, guidance_scale, seed,
             keep_audio, two_phase, vae_upsampling,
             azimuth, elevation, distance, hfov, vertical_shift,
@@ -696,6 +791,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 keep_source_audio=bool(keep_audio and clip["has_audio"]),
                 two_phase_upscale=bool(two_phase),
                 vae_upsampling=vae_upsampling or "",
+                reference_images=reference_images,
             )
             self._pending_media_gen_settings = task_settings
             return self.switch_to_model(model_type, True)
@@ -706,7 +802,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 settings = self.get_current_model_settings(state_value)
                 settings.update(pending)
                 self._pending_media_gen_settings = None
-                gr.Info("Loaded CrossView warp + source reference into Media Generator (V+U2).")
+                gr.Info("Loaded CrossView warp, source video, and optional image references into Media Generator (V+U2).")
             return time.time()
 
         # --- Layout ---
@@ -722,7 +818,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             with gr.Row(equal_height=False):
                 # Left Column: Input + Geometry + Camera Controls
                 with gr.Column(scale=5, min_width=360):
-                    source_video = gr.Video(label="Source Video (Cam A)", height=240)
+                    source_video = gr.Video(label="Source Video (Cam A)", height=280)
 
                     with gr.Group():
                         with gr.Row():
@@ -856,6 +952,19 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                             placeholder='[{"f":1,"az":-30,"el":20,"dist":1.0},{"f":124,"az":45,"el":10,"dist":1.0}]',
                             elem_id="cvw_keyframes",
                         )
+                    result_video = gr.Video(label="CrossView-Warp Generated Video", height=320)
+                    take_gallery = gr.Gallery(
+                        show_label=False,
+                        value=[],
+                        preview=False,
+                        columns=[6],
+                        rows=[1],
+                        object_fit="contain",
+                        height=120,
+                        selected_index=None,
+                        interactive=False,
+                        visible=False,
+                    )
 
                 # Right Column: Interactive 3D Orbit + Live Preview + Generation
                 with gr.Column(scale=7, min_width=520):
@@ -898,6 +1007,35 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                             value="crossview.",
                             lines=2,
                         )
+                        with gr.Group(elem_id="cvw_reference_images_box"):
+                            gr.HTML(
+                                """<style>
+                                #cvw_reference_images_box {
+                                  padding: 10px;
+                                  border: 1px solid var(--block-border-color);
+                                  border-radius: 10px;
+                                  background: linear-gradient(125deg, var(--block-background-fill), var(--background-fill-secondary));
+                                }
+                                #cvw_reference_images_box #cvw_reference_images_upload,
+                                #cvw_reference_images_box #cvw_reference_images_upload .wrap,
+                                #cvw_reference_images_box #cvw_reference_images_upload [data-testid="file-upload"] {
+                                  background-color: transparent !important;
+                                }
+                                </style>""",
+                                elem_id="cvw_reference_images_styles",
+                            )
+                            reference_image_gallery = AdvancedMediaGallery(
+                                media_mode="image",
+                                label="Reference Images (optional)",
+                                height=250,
+                                columns=3,
+                                elem_id="cvw_reference_images_upload",
+                                single_image_mode=False,
+                            )
+                            reference_image_gallery.mount()
+                            reference_images = reference_image_gallery.gallery
+                            reference_images.object_fit = "contain"
+                            gr.Markdown("Use **Add** to upload images, select a thumbnail and click **Remove**, or click **Clear** to remove all. Refer to images in the prompt as `<Picture 1>`, `<Picture 2>`, etc.")
                         with gr.Row():
                             crossview_strength = gr.Slider(
                                 label="CrossView LoRA Strength",
@@ -926,7 +1064,19 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                             abort_btn = gr.Button("Abort", variant="stop")
                             send_main_btn = gr.Button("Send to Media Generator Tab")
                         gen_progress = WangpProgress.component()
-                        result_video = gr.Video(label="CrossView-Warp Generated Video", height=320)
+                        gr.HTML(
+                            value=(
+                                '<div id="cvw_denoising_preview" style="width:100%;margin-top:8px;'
+                                'background:#16171d;border:1px solid #2e3240;border-radius:8px;overflow:hidden;'
+                                'text-align:center;">'
+                                '<img alt="Live denoising preview" style="display:none;max-width:100%;'
+                                'max-height:420px;margin:0 auto;object-fit:contain;">'
+                                '<video muted loop autoplay playsinline style="display:none;max-width:100%;'
+                                'max-height:420px;margin:0 auto;object-fit:contain;"></video>'
+                                '</div>'
+                            ),
+                            padding=False,
+                        )
 
         # Visibility toggles
         depth_backend.change(
@@ -1009,13 +1159,19 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             gen_btn.click,
             generate_crossview,
             inputs=[
-                model_type, prompt, crossview_strength, accel_name,
+                model_type, prompt, reference_images, crossview_strength, accel_name,
                 steps, flow_shift, sample_solver, guidance_scale, seed,
-                keep_audio, two_phase, vae_upsampling,
+                keep_audio, two_phase, vae_upsampling, take_gallery,
                 *warp_param_inputs,
             ],
-            outputs=[result_video, warp_preview, orbit_preview],
+            outputs=[result_video, take_gallery, warp_preview, orbit_preview],
             component=gen_progress,
+        )
+        take_gallery.select(
+            fn=select_crossview_take,
+            inputs=[take_gallery],
+            outputs=[result_video],
+            show_progress="hidden",
         )
         abort_btn.click(fn=abort_generation, queue=False)
 
@@ -1023,7 +1179,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
         send_main_btn.click(
             fn=send_to_media_gen_prepare,
             inputs=[
-                self.state, model_type, prompt, crossview_strength, accel_name,
+                self.state, model_type, prompt, reference_images, crossview_strength, accel_name,
                 steps, flow_shift, sample_solver, guidance_scale, seed,
                 keep_audio, two_phase, vae_upsampling,
                 *warp_param_inputs,

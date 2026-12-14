@@ -59,6 +59,7 @@ The plugin uses WanGP's installed geometry models and dependencies. MoGe-2 weigh
 - Use the **Manual Pivot** sliders beneath the 3D Orbit Picker to adjust the orbit center while watching the preview. Enable **Override** to use them; X positive moves right, Y positive moves down, and larger Z moves the pivot farther away. A Pivot Mask takes precedence over these coordinates.
 - **Keep Source Audio** attaches the original soundtrack after generation. Audio does not condition generation or synchronize generated speech.
 - The optional MiniMax-H3 VAE upsampler offers X2 detail at 1x, 1.5x, or 2x scale.
+- Add optional **Reference Images** in the generation panel to guide appearance, props, or scene details. Refer to them in the prompt as `<Picture 1>`, `<Picture 2>`, and so on.
 
 ## Showrunner support
 
@@ -74,7 +75,8 @@ Example reshoot request:
     "source": "<source video or shot take>",
     "azimuth": -30,
     "elevation": 15,
-    "prompt": "crossview.",
+    "reference_images": ["<image path or Gallery media id>"],
+    "prompt": "crossview. Use the environment from <Picture 1>.",
     "lora_strength": 0.8
   }
 }

@@ -38,7 +38,8 @@ from .h3_bridge import (
 TOOLBOX_ID = "crossview_warp"
 TOOLBOX_SUMMARY = (
     "Reshoot or change the camera viewpoint of an existing video or Showrunner shot (orbit azimuth/elevation "
-    "or keyframed camera moves) using MoGe-2 / Depth Anything depth-warping and MiniMax-H3 Ref2VA + CrossView-Warp LoRA."
+    "or keyframed camera moves), optionally guided by reference images, using MoGe-2 / Depth Anything depth-warping "
+    "and MiniMax-H3 Ref2VA + CrossView-Warp LoRA."
 )
 TOOLBOX_GUIDE = (
     "Use `crossview_warp` when asked to re-render an existing video or shot from a new camera angle, orbit around a "
@@ -47,13 +48,29 @@ TOOLBOX_GUIDE = (
     "- Call `reshoot` for the full end-to-end pipeline: estimates metric geometry (MoGe-2 recommended), builds the "
     "aligned warp guide + resized source reference, and generates the new viewpoint with MiniMax-H3 Ref2VA.\n"
     "- Call `warp_video` if you only want the depth-warped control video (with magenta disocclusion holes) and orbit diagram.\n"
-    "- Keep camera offsets inside the Green zone (±45° azimuth, +30°/-20° elevation) or Yellow zone (±90° azimuth, "
-    "+45°/-35° elevation). Avoid near-zero offsets (e.g. <5° total move).\n"
-    "- Camera pose controls and manual pivot controls are available together in the 3D Orbit Picker UI. The default "
-    "azimuth is 0°; choose an explicit non-zero angle for a reshoot. Manual pivot X and Y accept -100..100, and Z "
-    "accepts 0.01..100 (positive depth); a pivot mask takes precedence over those coordinates.\n"
-    "- Keep `crossview` in `prompt` (e.g. `crossview.` or `crossview. <description of unseen areas>`).\n"
-    "- In Showrunner productions, pass the returned `output_file` to `showrunner` `record_take` to attach the reshot clip to a shot."
+    "- Translate camera direction into pose values: negative `azimuth` moves camera left around the subject, positive "
+    "moves right; positive `elevation` raises it and negative lowers it. `distance` below 1.0 moves closer; above 1.0 "
+    "moves farther away. These move the camera relative to the source, not the subject. Put camera movement in these "
+    "parameters or `keyframes`, not only in the text prompt. Keep the source action and identity.\n"
+    "- Prefer the Green zone (±45° azimuth, +30°/-20° elevation); Yellow zone (±90° azimuth, +45°/-35° elevation) "
+    "is the training boundary. Avoid near-zero angle changes (<5° total). Use modest zoom changes; the LoRA follows "
+    "orbit angles more reliably than large distance changes.\n"
+    "- For a continuous camera move, pass 2+ unique, 1-based in-range keyframes. Each requires numeric `f`, `az`, `el`, "
+    "and `dist`; optional fields `vs`, `px`, `py`, `pz` animate lens shift and pivot. Use different `dist` values to "
+    "animate zoom. `interp_motion` supports linear, ease_in, ease_out, ease_in_out, and smooth.\n"
+    "- `keep_source_aim=true` preserves source framing. `hfov=0` requests automatic MoGe-2 intrinsics; "
+    "`vertical_shift` shifts lens framing and does not raise/lower the orbit camera.\n"
+    "- Manual pivot uses `pivot_override=true`, X/Y in -100..100 (+X right, +Y down), Z in 0.01..100 "
+    "(larger is farther). A supplied frame-0 `pivot_mask` takes precedence over manual pivot coordinates.\n"
+    "- Keep `crossview` in `prompt`; describe appearance and newly revealed areas. `reference_images` accepts image "
+    "paths, aliases, or Gallery media IDs; refer to them in the prompt as `<Picture 1>`, `<Picture 2>`, etc.\n"
+    "- `reshoot` also supports depth backend/resolution/duration, Ref2VA model and accelerator selection, LoRA strength, "
+    "steps, flow shift, sampler, CFG, seed, source audio attachment, two-phase upscale, and H3 VAE upsampling. "
+    "Use `list_options` for installed choices.\n"
+    "- For appearance or scene guidance, pass one or more `reference_images` to `reshoot` and refer to them as "
+    "`<Picture 1>`, `<Picture 2>`, etc. in the prompt.\n"
+    "- In Showrunner, pass the returned `output_file` to `showrunner` `record_take`, then review the take. "
+    "Use `output_file` after source audio is remuxed; the gallery `media_id` may not exist for that file."
 )
 RESHOOT_ROUTING = (
     "Changing the camera viewpoint, orbiting, or reshooting an existing video or Showrunner shot from a new angle "
@@ -164,11 +181,11 @@ class CrossViewAgent:
             parameters={
                 "source": {"description": "Source video path, @alias, or Gallery media id."},
                 "output": {"description": "Optional output .mp4 file or folder path for the warp video."},
-                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180, default 0). Negative=left, positive=right. Best within ±45° (green) or ±90° (yellow)."},
-                "elevation": {"description": "Vertical orbit angle in degrees (-90..90). Positive=higher, negative=lower. Best within +30°/-20° (green)."},
-                "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0). Current LoRA follows angles much better than distance."},
+                "azimuth": {"description": "Horizontal orbit angle relative to source (-180..180, default 0). Negative moves camera left around subject; positive moves right. Best within ±45° (green), ±90° (yellow)."},
+                "elevation": {"description": "Vertical orbit angle relative to source (-90..90). Positive raises camera; negative lowers it. Best within +30°/-20° (green)."},
+                "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0): below 1 moves closer, above 1 farther. Use modest changes; LoRA follows angles more reliably than distance."},
                 "hfov": {"description": "Horizontal FOV in degrees (20..120, or 0 for auto from MoGe-2 intrinsics)."},
-                "vertical_shift": {"description": "Vertical lens shift fraction (-1..1, default 0)."},
+                "vertical_shift": {"description": "Vertical lens framing shift fraction (-1..1, default 0); it does not change orbit elevation."},
                 "depth_backend": {"enum": [code for _label, code in DEPTH_BACKENDS if code != "external"], "description": "Geometry estimator (moge2 recommended)."},
                 "moge_detail": {"minimum": 0, "maximum": 9, "description": "MoGe-2 token detail level (0..9, default 6)."},
                 "resolution": {"description": "Optional WxH target (e.g. '832x480') or preset name; omitted uses ~0.5 MP preserving source aspect."},
@@ -181,7 +198,7 @@ class CrossViewAgent:
                 "pivot_z": {"minimum": 0.01, "maximum": 100, "description": "Manual pivot depth in source-camera depth units (default 1.05; range 0.01..100). Larger values place the pivot farther from the camera."},
                 "pivot_mask": {"description": "Optional subject mask image on frame 0 to anchor the orbit pivot."},
                 "scale_smooth": {"minimum": 0, "maximum": 300, "description": "MoGe-2 temporal scale smoothing radius in frames (0=off, e.g. 12 removes flicker)."},
-                "keyframes": {"description": "Optional JSON list or Python list of keyframes [{f, az, el, dist, ...}] for animated camera moves."},
+                "keyframes": {"description": "Optional list/JSON of 2+ unique, in-range, 1-based keyframes. Each requires numeric {f, az, el, dist}; optional vs, px, py, pz animate lens shift and pivot. Different dist values animate zoom."},
                 "interp_motion": {"enum": ["linear", "ease_in", "ease_out", "ease_in_out", "smooth"], "description": "Camera path interpolation mode."},
                 "keep_audio": {"description": "Copy source audio track onto the output warp MP4 if present."},
             },
@@ -195,18 +212,19 @@ class CrossViewAgent:
         plugin.register_deepy_action(
             self.reshoot,
             uses_gpu=True,
-            paths={"source": "read", "output": "write", "pivot_mask": "read"},
+            paths={"source": "read", "output": "write", "pivot_mask": "read", "reference_images": "read"},
             routing=RESHOOT_ROUTING,
-            summary="Reshoot an existing video or Showrunner shot from a new camera angle or keyframed orbit using CrossViewWarp + MiniMax-H3 Ref2VA.",
+            summary="Reshoot an existing video or Showrunner shot from a new camera angle or keyframed orbit, optionally guided by reference images, using CrossViewWarp + MiniMax-H3 Ref2VA.",
             parameters={
                 "source": {"description": "Source video path, @alias, or Gallery media id (e.g. a Showrunner take or input video)."},
                 "output": {"description": "Optional output .mp4 file or folder path; omitted saves to @outputs/crossview_warp/."},
                 "prompt": {"description": "Text prompt; keeps/prepends the 'crossview.' trigger word. Optionally describe newly revealed disoccluded areas."},
-                "azimuth": {"description": "Horizontal orbit angle in degrees (-180..180, default 0). Green zone: ±45°, Yellow zone: ±90°."},
-                "elevation": {"description": "Vertical orbit angle in degrees (-90..90). Green zone: +30°/-20°, Yellow zone: +45°/-35°."},
-                "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0)."},
+                "reference_images": {"description": "Optional image path(s), @alias(es), or Gallery media ID(s) to guide appearance and scene details. In the prompt, refer to them as <Picture 1>, <Picture 2>, etc."},
+                "azimuth": {"description": "Horizontal orbit angle relative to source (-180..180, default 0). Negative moves camera left around subject; positive moves right. Green zone ±45°, Yellow zone ±90°."},
+                "elevation": {"description": "Vertical orbit angle relative to source (-90..90). Positive raises camera; negative lowers it. Green zone +30°/-20°, Yellow zone +45°/-35°."},
+                "distance": {"description": "Relative camera distance (0.1..3.0, default 1.0): below 1 moves closer, above 1 farther. Use modest changes; LoRA follows angles more reliably than distance."},
                 "hfov": {"description": "Horizontal FOV in degrees (20..120, or 0 for auto from MoGe-2)."},
-                "vertical_shift": {"description": "Vertical lens shift fraction (-1..1, default 0)."},
+                "vertical_shift": {"description": "Vertical lens framing shift fraction (-1..1, default 0); it does not change orbit elevation."},
                 "depth_backend": {"enum": [code for _label, code in DEPTH_BACKENDS if code != "external"], "description": "Geometry backend (moge2 recommended)."},
                 "moge_detail": {"minimum": 0, "maximum": 9, "description": "MoGe-2 detail level (0..9, default 6)."},
                 "resolution": {"description": "Optional target WxH (e.g. '832x480'); omitted picks ~0.5 MP matching source aspect."},
@@ -219,7 +237,7 @@ class CrossViewAgent:
                 "pivot_z": {"minimum": 0.01, "maximum": 100, "description": "Manual pivot depth in source-camera depth units (default 1.05; range 0.01..100). Larger values place the pivot farther from the camera."},
                 "pivot_mask": {"description": "Optional frame-0 mask image of the subject to orbit."},
                 "scale_smooth": {"minimum": 0, "maximum": 300, "description": "MoGe-2 temporal scale smoothing radius in frames (0=off)."},
-                "keyframes": {"description": "Optional JSON string or list of keyframes [{f, az, el, dist, ...}] for animated camera moves."},
+                "keyframes": {"description": "Optional list/JSON of 2+ unique, in-range, 1-based keyframes. Each requires numeric {f, az, el, dist}; optional vs, px, py, pz animate lens shift and pivot. Different dist values animate zoom."},
                 "interp_motion": {"enum": ["linear", "ease_in", "ease_out", "ease_in_out", "smooth"], "description": "Camera path interpolation mode."},
                 "model_type": {"description": "Optional MiniMax-H3 Ref2VA model id (defaults to minimax_h3_ref2va_pruned or first Ref2VA model)."},
                 "accelerator": {"description": "Accelerator preset name (defaults to Lightx2v Ref2V Fusion 8 Steps v1.0)."},
@@ -525,6 +543,7 @@ class CrossViewAgent:
         source: str,
         output: str | None = None,
         prompt: str = "crossview.",
+        reference_images: list[str] | str | None = None,
         azimuth: float = 0.0,
         elevation: float = 20.0,
         distance: float = 1.0,
@@ -624,6 +643,7 @@ class CrossViewAgent:
             keep_source_audio=bool(keep_audio and prep["has_audio"]),
             two_phase_upscale=bool(two_phase_upscale),
             vae_upsampling=vae_upsampling or "",
+            reference_images=reference_images,
         )
 
         class _Callbacks:

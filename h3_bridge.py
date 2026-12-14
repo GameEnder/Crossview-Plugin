@@ -213,6 +213,7 @@ def build_ref2va_task_settings(
     keep_source_audio: bool = False,
     two_phase_upscale: bool = False,
     vae_upsampling: str = "",
+    reference_images: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build WanGP settings for CrossView-Warp Ref2VA.
 
@@ -269,4 +270,17 @@ def build_ref2va_task_settings(
         settings["switch_threshold"] = 0.834942
     if vae_upsampling:
         settings["spatial_upsampling"] = vae_upsampling
+    if isinstance(reference_images, str):
+        reference_images = [reference_images]
+    refs = []
+    for image in reference_images or []:
+        if isinstance(image, (tuple, list)) and image:
+            image = image[0]
+        elif isinstance(image, dict):
+            image = image.get("path") or image.get("name") or image.get("url")
+        if image is not None and str(image).strip():
+            refs.append(str(image))
+    if refs:
+        # WanGP selects the model-declared image-reference mode from image_refs.
+        settings["image_refs"] = refs
     return settings
