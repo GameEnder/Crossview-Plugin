@@ -63,7 +63,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
     def __init__(self):
         super().__init__()
         self.name = PLUGIN_NAME
-        self.version = "1.2.0"
+        self.version = "1.2.1"
         self.description = (
             "Depth-warped camera viewpoint synthesis for MiniMax-H3 Ref2VA CrossView-Warp LoRA "
             "(MoGe-2 / Depth Anything, 3D Orbit Picker, Live Preview, and Keyframed Camera Moves)."
@@ -414,6 +414,40 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
         accel_names = list(REF2VA_ACCELERATORS.keys())
         default_accel = accel_names[0]
 
+        def h3_config_choices(model_type):
+            groups = {}
+            try:
+                model_def = api_session.get_model_def(model_type) or {}
+            except Exception:
+                model_def = {}
+            for key in ("system_configs", "system_configs2", "system_configs3", "configs"):
+                group = model_def.get(key)
+                if not isinstance(group, dict):
+                    continue
+                group_id = group.get("_id")
+                if group_id not in ("text_encoder", "video_vae", "priority"):
+                    continue
+                choices = [(str(group.get("_default_label") or "Default"), "")]
+                for option_id, option in group.items():
+                    if option_id.startswith("_") or not isinstance(option, dict):
+                        continue
+                    choices.append((str(option.get("name") or option_id), option_id))
+                groups[group_id] = choices
+            return groups
+
+        def serialize_h3_config(text_encoder, video_vae, priority):
+            return ", ".join(
+                f"{key}={value}"
+                for key, value in (
+                    ("text_encoder", text_encoder),
+                    ("video_vae", video_vae),
+                    ("priority", priority),
+                )
+                if value
+            )
+
+        initial_h3_configs = h3_config_choices(default_ref2va)
+
         def prepare_geometry(
             state_value,
             source_video,
@@ -610,6 +644,9 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             keep_audio,
             two_phase,
             vae_upsampling,
+            text_encoder_config,
+            video_vae_config,
+            denoising_priority_config,
             previous_takes,
             azimuth, elevation, distance, hfov, vertical_shift,
             depth_ratio, smooth_depth, invert_depth,
@@ -654,6 +691,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 two_phase_upscale=bool(two_phase),
                 vae_upsampling=vae_upsampling or "",
                 reference_images=reference_images,
+                config=serialize_h3_config(text_encoder_config, video_vae_config, denoising_priority_config),
             )
 
             class _Callbacks:
@@ -712,13 +750,12 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 if generated_path not in take_paths:
                     take_paths.append(generated_path)
                 return (
-                    generated_path,
                     gr.update(value=take_paths, selected_index=len(take_paths) - 1, visible=True),
                     warp_path,
                     orbit_path,
                 )
             if result.cancelled:
-                return gr.update(), gr.update(), warp_path, orbit_path
+                return gr.update(), warp_path, orbit_path
             errors = list(result.errors or [])
             raise gr.Error(str(errors[0] if errors else "Generation finished without returning an output file."))
 
@@ -727,14 +764,6 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             if job is not None and not job.done:
                 job.cancel()
                 gr.Info("Abort requested for CrossView generation.")
-
-        def select_crossview_take(takes, evt: gr.SelectData):
-            index = getattr(evt, "index", None)
-            if not isinstance(index, int) or not takes or index < 0 or index >= len(takes):
-                return gr.update()
-            item = takes[index]
-            path = item[0] if isinstance(item, (list, tuple)) else item
-            return path if isinstance(path, str) else gr.update()
 
         def on_accel_change(accel_name):
             cfg = REF2VA_ACCELERATORS.get(accel_name) or {}
@@ -745,10 +774,25 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 cfg.get("guidance_scale", 1.0),
             )
 
+        def on_model_type_change(selected_model):
+            choices = h3_config_choices(selected_model)
+            return tuple(
+                gr.update(
+                    choices=choices.get(group_id, [(default_label, "")]),
+                    value="",
+                    visible=group_id in choices,
+                )
+                for group_id, default_label in (
+                    ("text_encoder", "Default Text Encoder"),
+                    ("video_vae", "Auto"),
+                    ("priority", "Lower VRAM"),
+                )
+            )
+
         def send_to_media_gen_prepare(
             state_value, model_type, prompt, reference_images, crossview_strength, accel_name,
             steps, flow_shift, sample_solver, guidance_scale, seed,
-            keep_audio, two_phase, vae_upsampling,
+            keep_audio, two_phase, vae_upsampling, text_encoder_config, video_vae_config, denoising_priority_config,
             azimuth, elevation, distance, hfov, vertical_shift,
             depth_ratio, smooth_depth, invert_depth,
             pivot_override, pivot_x, pivot_y, pivot_z, keep_source_aim,
@@ -792,6 +836,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 two_phase_upscale=bool(two_phase),
                 vae_upsampling=vae_upsampling or "",
                 reference_images=reference_images,
+                config=serialize_h3_config(text_encoder_config, video_vae_config, denoising_priority_config),
             )
             self._pending_media_gen_settings = task_settings
             return self.switch_to_model(model_type, True)
@@ -952,18 +997,18 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                             placeholder='[{"f":1,"az":-30,"el":20,"dist":1.0},{"f":124,"az":45,"el":10,"dist":1.0}]',
                             elem_id="cvw_keyframes",
                         )
-                    result_video = gr.Video(label="CrossView-Warp Generated Video", height=320)
                     take_gallery = gr.Gallery(
-                        show_label=False,
+                        label="Output",
+                        show_label=True,
                         value=[],
-                        preview=False,
-                        columns=[6],
+                        preview=True,
+                        columns=[3],
                         rows=[1],
                         object_fit="contain",
-                        height=120,
-                        selected_index=None,
+                        height=450,
+                        selected_index=0,
                         interactive=False,
-                        visible=False,
+                        visible=True,
                     )
 
                 # Right Column: Interactive 3D Orbit + Live Preview + Generation
@@ -1001,6 +1046,25 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                                 label="Accelerator Profile",
                                 choices=accel_names,
                                 value=default_accel,
+                            )
+                        with gr.Row():
+                            text_encoder_config = gr.Dropdown(
+                                label="Text Encoder",
+                                choices=initial_h3_configs.get("text_encoder", [("Default Text Encoder", "")]),
+                                value="",
+                                visible="text_encoder" in initial_h3_configs,
+                            )
+                            video_vae_config = gr.Dropdown(
+                                label="Video VAE",
+                                choices=initial_h3_configs.get("video_vae", [("Auto", "")]),
+                                value="",
+                                visible="video_vae" in initial_h3_configs,
+                            )
+                            denoising_priority_config = gr.Dropdown(
+                                label="DiT Denoising Priority",
+                                choices=initial_h3_configs.get("priority", [("Lower VRAM", "")]),
+                                value="",
+                                visible="priority" in initial_h3_configs,
                             )
                         prompt = gr.Textbox(
                             label="Prompt (keep 'crossview' trigger word; optionally describe newly revealed areas)",
@@ -1097,6 +1161,12 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             outputs=[steps, flow_shift, sample_solver, guidance_scale],
             queue=False,
         )
+        model_type.change(
+            fn=on_model_type_change,
+            inputs=[model_type],
+            outputs=[text_encoder_config, video_vae_config, denoising_priority_config],
+            queue=False,
+        )
 
         warp_param_inputs = [
             azimuth, elevation, distance, hfov, vertical_shift,
@@ -1161,17 +1231,12 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
             inputs=[
                 model_type, prompt, reference_images, crossview_strength, accel_name,
                 steps, flow_shift, sample_solver, guidance_scale, seed,
-                keep_audio, two_phase, vae_upsampling, take_gallery,
+                keep_audio, two_phase, vae_upsampling,
+                text_encoder_config, video_vae_config, denoising_priority_config, take_gallery,
                 *warp_param_inputs,
             ],
-            outputs=[result_video, take_gallery, warp_preview, orbit_preview],
+            outputs=[take_gallery, warp_preview, orbit_preview],
             component=gen_progress,
-        )
-        take_gallery.select(
-            fn=select_crossview_take,
-            inputs=[take_gallery],
-            outputs=[result_video],
-            show_progress="hidden",
         )
         abort_btn.click(fn=abort_generation, queue=False)
 
@@ -1182,6 +1247,7 @@ class CrossViewWarpPlugin(WAN2GPPlugin):
                 self.state, model_type, prompt, reference_images, crossview_strength, accel_name,
                 steps, flow_shift, sample_solver, guidance_scale, seed,
                 keep_audio, two_phase, vae_upsampling,
+                text_encoder_config, video_vae_config, denoising_priority_config,
                 *warp_param_inputs,
             ],
             outputs=[self.model_choice_target, self.main_tabs],

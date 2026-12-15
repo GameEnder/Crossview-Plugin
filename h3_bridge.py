@@ -214,6 +214,7 @@ def build_ref2va_task_settings(
     two_phase_upscale: bool = False,
     vae_upsampling: str = "",
     reference_images: list[str] | None = None,
+    config: str = "",
 ) -> dict[str, Any]:
     """Build WanGP settings for CrossView-Warp Ref2VA.
 
@@ -270,6 +271,8 @@ def build_ref2va_task_settings(
         settings["switch_threshold"] = 0.834942
     if vae_upsampling:
         settings["spatial_upsampling"] = vae_upsampling
+    if config:
+        settings["config"] = str(config)
     if isinstance(reference_images, str):
         reference_images = [reference_images]
     refs = []
